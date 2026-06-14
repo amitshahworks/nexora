@@ -3,14 +3,19 @@ import { z } from "zod";
 export const registerSchema = z.object({
   organizationName: z
     .string()
-    .min(3, "Organization name is required"),
+    .trim()
+    .min(3, "Organization name must be at least 3 characters")
+    .max(100, "Organization name cannot exceed 100 characters"),
 
   name: z
     .string()
-    .min(2, "Name must be at least 2 characters"),
+    .trim()
+    .min(2, "Name must be at least 2 characters")
+    .max(100, "Name cannot exceed 100 characters"),
 
   email: z
     .string()
+    .trim()
     .email("Invalid email format"),
 
   password: z
