@@ -1,5 +1,4 @@
 import { Request, Response } from "express";
-
 import { AuthService } from "./auth.service";
 
 export class AuthController {
@@ -59,4 +58,33 @@ export class AuthController {
         });
         }
     };
+
+    refreshToken = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const { refreshToken } = req.body;
+
+    const result =
+      await this.authService.refreshToken(
+        refreshToken
+      );
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Internal Server Error";
+
+    return res.status(401).json({
+      success: false,
+      message,
+    });
+  }
+};
 }

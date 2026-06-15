@@ -21,35 +21,37 @@ enum Role {
 }
 
 model Organization {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  plan      Plan @default(FREE)
+  id   String @id @default(uuid())
+  name String
+  slug String @unique
+  plan Plan   @default(FREE)
 
-  users     User[]
+  users User[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 
 model User {
-  id             String @id @default(uuid())
+  id String @id @default(uuid())
 
   organizationId String
 
- organization Organization @relation(fields: [organizationId], references: [id])
+  name String
 
-  name           String
+  email String @unique
 
-  email          String @unique
+  password String
 
-  password       String
+  role Role
 
-  role           Role
+  refreshToken String?
 
-  isActive       Boolean @default(true)
+  isActive Boolean @default(true)
 
-  createdAt      DateTime @default(now())
+  createdAt DateTime @default(now())
 
-  updatedAt      DateTime @updatedAt
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
 }

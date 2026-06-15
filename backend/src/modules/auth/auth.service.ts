@@ -143,8 +143,7 @@ export class AuthService {
         const accessToken = jwt.sign(
             {
             userId: user.id,
-            organizationId:
-                user.organizationId,
+            organizationId: user.organizationId,
             role: user.role,
             },
             process.env.JWT_SECRET!,
@@ -153,9 +152,32 @@ export class AuthService {
             }
         );
 
+        const refreshToken = jwt.sign(
+            {
+                userId: user.id,
+            },
+            process.env.JWT_REFRESH_SECRET!,
+            {
+                expiresIn: "7d",
+            }
+            
+        );
+
+        // Store refresh token
+        await prisma.user.update({
+        where: {
+            id: user.id,
+        },
+
+        data: {
+            refreshToken,
+        },
+        });
+
         // 6. Return response
         return {
             accessToken,
+            refreshToken,
 
             user: {
             id: user.id,
@@ -165,6 +187,58 @@ export class AuthService {
             },
         };
         }
+
+        async refreshToken(refreshToken: string) {
+  // 1. Refresh token provided?
+  if (!refreshToken) {
+    throw new Error("Refresh token missing");
+  }
+
+  // 2. Verify refresh token
+  const decoded = jwt.verify(
+    refreshToken,
+    process.env.JWT_REFRESH_SECRET!
+  ) as { userId: string };
+
+  // 3. Find user
+  const user = await prisma.user.findUnique({
+    where: {
+      id: decoded.userId,
+    },
+  });
+
+  if (!user) {
+    throw new Error("User not found");
+  }
+
+  // 4. Compare stored refresh token
+  if (user.refreshToken !== refreshToken) {
+    throw new Error("Invalid refresh token");
+  }
+
+  // 5. User active?
+  if (!user.isActive) {
+    throw new Error("Account is disabled");
+  }
+
+  // 6. Generate new access token
+  const accessToken = jwt.sign(
+    {
+      userId: user.id,
+      organizationId: user.organizationId,
+      role: user.role,
+    },
+    process.env.JWT_SECRET!,
+    {
+      expiresIn: "15m",
+    }
+  );
+
+  // 7. Return access token
+  return {
+    accessToken,
+  };
+}
 
    
 }

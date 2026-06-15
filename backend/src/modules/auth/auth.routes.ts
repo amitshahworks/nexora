@@ -22,4 +22,9 @@ router.post(
   authController.login
 );
 
+router.post(
+  "/refresh",
+  authController.refreshToken
+);
+
 export default router;
