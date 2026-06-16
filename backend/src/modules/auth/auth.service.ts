@@ -6,7 +6,7 @@ import { prisma } from "../../config/prisma";
 import { generateSlug } from "../../utils/slug";
 
 import { RegisterInput,LoginInput, } from "./auth.types";
-
+import { AppError } from "../../utils/app-error";
 
 export class AuthService {
 
@@ -29,8 +29,9 @@ export class AuthService {
     });
 
     if (existingUser) {
-    throw new Error(
-        "Email already registered"
+    throw new AppError(
+        "Email already registered",
+        400
     );
     }
 
@@ -114,15 +115,17 @@ export class AuthService {
 
         // 2. User exists?
         if (!user) {
-            throw new Error(
-            "Invalid email or password"
+            throw new AppError(
+            "Invalid email or password",
+            401
             );
         }
 
         // 3. Account active?
         if (!user.isActive) {
-            throw new Error(
-            "Account is disabled"
+            throw new AppError(
+            "Account is disabled",
+            403
             );
         }
 
@@ -134,8 +137,9 @@ export class AuthService {
             );
 
         if (!isPasswordValid) {
-            throw new Error(
-            "Invalid email or password"
+            throw new AppError(
+            "Invalid email or password",
+            401
             );
         }
 
@@ -192,7 +196,7 @@ export class AuthService {
 
     // 1. Refresh token provided?
     if (!refreshToken) {
-        throw new Error("Refresh token missing");
+        throw new AppError("Refresh token missing", 401);
     }
 
     // 2. Verify refresh token
@@ -209,17 +213,17 @@ export class AuthService {
     });
 
     if (!user) {
-        throw new Error("User not found");
+        throw new AppError("User not found", 404);
     }
 
     // 4. Compare stored refresh token
     if (user.refreshToken !== refreshToken) {
-        throw new Error("Invalid refresh token");
+        throw new AppError("Invalid refresh token", 401);
     }
 
     // 5. User active?
     if (!user.isActive) {
-        throw new Error("Account is disabled");
+        throw new AppError("Account is disabled", 403);
     }
 
     // 6. Generate new access token

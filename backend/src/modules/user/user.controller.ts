@@ -1,55 +1,50 @@
 import { Request, Response } from "express";
-
+import { ApiResponse } from "../../utils/api-response";
 import { UserService } from "./user.service";
+import { asyncHandler } from "../../utils/async-handler";
 
 export class UserController {
   private userService = new UserService();
 
-  getUsers = async (
-    req: Request,
-    res: Response
-  ) => {
-    try {
+  getUsers = asyncHandler(
+    async (req: Request, res: Response) => {
       const users =
-        await this.userService.getUsers(
-          req.user.organizationId
+      await this.userService.getUsers(
+        req.user.organizationId
+      );
+      return ApiResponse.success(res, users);
+    }
+  );
+
+  getCurrentUser = asyncHandler(
+    async (req, res) => {
+      const user =
+        await this.userService.getCurrentUser(
+          req.user.userId
         );
 
-      return res.status(200).json({
-        success: true,
-        data: users,
+      return ApiResponse.success(res, user);
       });
-    } catch {
-      return res.status(500).json({
-        success: false,
-        message: "Internal Server Error",
-      });
+    
+
+  // Create a new user
+  createUser = asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+
+      const user =
+        await this.userService.createUser(
+          req.user.organizationId,
+          req.body
+        );
+
+      return ApiResponse.success(
+        res,
+        user,
+        201
+      );
     }
-  };
-
-  getCurrentUser = async (req: Request,res: Response) => {
-        try {
-            const user =
-            await this.userService.getCurrentUser(
-                req.user.userId
-            );
-
-            if (!user) {
-                return res.status(404).json({
-                    success: false,
-                    message: "User not found",
-                });
-            }
-
-            return res.status(200).json({
-            success: true,
-            data: user,
-            });
-        } catch {
-            return res.status(500).json({
-            success: false,
-            message: "Internal Server Error",
-            });
-        }
-    };
+  );
 }

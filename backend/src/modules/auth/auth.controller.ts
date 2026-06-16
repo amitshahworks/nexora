@@ -1,109 +1,50 @@
 import { Request, Response } from "express";
 import { AuthService } from "./auth.service";
+import { asyncHandler } from "../../utils/async-handler";
+import {ApiResponse} from "../../utils/api-response";
 
 export class AuthController {
   private authService =
     new AuthService();
 
     //register
-  register = async (
-    req: Request,
-    res: Response
-  ) => {
-    try {
-      const result =
-        await this.authService.register(
-          req.body
-        );
-
-      return res.status(201).json({
-        success: true,
-        data: result,
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Internal Server Error";
-
-      return res.status(400).json({
-        success: false,
-        message,
-      });
+  register = asyncHandler(
+    async (req: Request, res: Response) => {
+      const result = await this.authService.register(req.body);
+      return ApiResponse.success(res, result, 201);
     }
-  };
+  );
 
   //login
-  login = async (
-    req: Request,
-    res: Response
-    ) => {
-    try {
-        const result =
-        await this.authService.login(
-            req.body
-        );
+  login = asyncHandler(
+    async (req: Request, res: Response) => {
+      const result = await this.authService.login(req.body);
+      return ApiResponse.success(res, result);
+    }
+  );
 
-        return res.status(200).json({
-        success: true,
-        data: result,
-        });
-    } catch (error) {
-        const message =
-        error instanceof Error
-            ? error.message
-            : "Internal Server Error";
-
-        return res.status(400).json({
-        success: false,
-        message,
-        });
-        }
-    };
-
-    refreshToken = async (req: Request, res: Response) => {
-      try {
-        const { refreshToken } = req.body;
+  //refresh token
+  refreshToken = asyncHandler(
+    async (req: Request, res: Response) => {
+      const { refreshToken } = req.body;
 
         const result =
           await this.authService.refreshToken(
             refreshToken
           );
 
-        return res.status(200).json({
-          success: true,
-          data: result,
-        });
-      } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Internal Server Error";
-
-          return res.status(401).json({
-            success: false,
-            message,
-          });
-        }
-    };
+        return ApiResponse.success(res, result);
+      } 
+    );
 
     //logout 
-    logout = async (req: Request, res: Response) => {
-      try {
-        const result =
-          await this.authService.logout(
-            req.user.userId
-          );
-
-        return res.status(200).json({
-          success: true,
-          data: result,
-        });
-      } catch {
-        return res.status(500).json({
-          success: false,
-          message: "Internal Server Error",
-        });
-      }
-    };
+  logout = asyncHandler(
+    async (req: Request, res: Response) => {
+      const result = await this.authService.logout(req.user.userId);
+      return ApiResponse.success(res, result);
+      });
+    
+  
+         
+    
 }

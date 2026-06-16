@@ -1,17 +1,14 @@
 import express from "express";
 
+import { errorMiddleware } from "./middlewares/error.middleware";
+
 import authRoutes from "./modules/auth/auth.routes";
-import { authMiddleware } from "./middlewares/auth.middleware";
-import { authorize } from "./middlewares/authorize.middleware";
-import { Role } from "@prisma/client";
 import userRoutes from "./modules/user/user.routes";
 
 const app = express();
 
-// Middleware
 app.use(express.json());
 
-// Health Check
 app.get("/health", (_req, res) => {
   res.status(200).json({
     success: true,
@@ -19,24 +16,9 @@ app.get("/health", (_req, res) => {
   });
 });
 
-app.get("/api/me",authMiddleware,(_req, res) => {
-    res.json({
-      success: true,
-      message: "Protected Route",
-    });
-  }
-);
-
-app.get("/api/admin-test",authMiddleware,authorize(Role.ADMIN),(_req, res) => {
-    res.json({
-      success: true,
-      message: "Welcome Admin",
-    });
-  }
-);
-
-// Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+
+app.use(errorMiddleware);
 
 export default app;
