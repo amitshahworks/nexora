@@ -10,3 +10,7 @@ export interface CreateUserInput {
 export interface UpdateUserRoleInput {
   role: Role;
 }
+
+export interface UpdateUserStatusInput {
+  isActive: boolean;
+}

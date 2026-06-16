@@ -69,4 +69,25 @@ export class UserController {
     }
   );
 
+  // Update user status
+  updateUserStatus = asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+
+      const user =
+        await this.userService.updateUserStatus(
+          req.params.id as string,
+          req.user.organizationId,
+          req.body
+        );
+
+      return ApiResponse.success(
+        res,
+        user
+      );
+    }
+  );
+
 }
