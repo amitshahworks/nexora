@@ -6,3 +6,7 @@ export interface CreateUserInput {
   password: string;
   role: Role;
 }
+
+export interface UpdateUserRoleInput {
+  role: Role;
+}

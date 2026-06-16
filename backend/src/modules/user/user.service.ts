@@ -4,6 +4,8 @@ import {AppError} from "../../utils/app-error";
 import bcrypt from "bcrypt";
 import { CreateUserInput } from "./user.types";
 
+import { UpdateUserRoleInput } from "./user.types";
+
 export class UserService {async getUsers(organizationId: string) {
     const users =
       await prisma.user.findMany({
@@ -99,5 +101,48 @@ export class UserService {async getUsers(organizationId: string) {
         });
 
       return user;
+    }
+
+    // Update user role
+    async updateUserRole(
+      userId: string,
+      organizationId: string,
+      data: UpdateUserRoleInput
+    ) {
+      const user =
+        await prisma.user.findFirst({
+          where: {
+            id: userId,
+            organizationId,
+          },
+        });
+
+      if (!user) {
+        throw new AppError(
+          "User not found",
+          404
+        );
+      }
+
+      const updatedUser =
+        await prisma.user.update({
+          where: {
+            id: userId,
+          },
+
+          data: {
+            role: data.role,
+          },
+
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            createdAt: true,
+          },
+        });
+
+      return updatedUser;
     }
 }

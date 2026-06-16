@@ -6,7 +6,8 @@ import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
 
 import { validate } from "../../middlewares/validate.middleware";
-import { createUserSchema } from "./user.validation";
+import { createUserSchema, updateUserRoleSchema } from "./user.validation";
+
 
 const router = Router();
 
@@ -32,6 +33,14 @@ router.post(
   authorize(Role.ADMIN),
   validate(createUserSchema),
   userController.createUser
+);
+
+router.patch(
+  "/:id/role",
+  authMiddleware,
+  authorize(Role.ADMIN),
+  validate(updateUserRoleSchema),
+  userController.updateUserRole
 );
 
 export default router;

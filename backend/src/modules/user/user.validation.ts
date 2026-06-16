@@ -11,3 +11,8 @@ export const createUserSchema =
 
     role: z.nativeEnum(Role),
   });
+
+export const updateUserRoleSchema =
+    z.object({
+        role: z.nativeEnum(Role),
+    });
