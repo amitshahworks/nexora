@@ -5,6 +5,7 @@ export class AuthController {
   private authService =
     new AuthService();
 
+    //register
   register = async (
     req: Request,
     res: Response
@@ -32,6 +33,7 @@ export class AuthController {
     }
   };
 
+  //login
   login = async (
     req: Request,
     res: Response
@@ -59,32 +61,49 @@ export class AuthController {
         }
     };
 
-    refreshToken = async (
-  req: Request,
-  res: Response
-) => {
-  try {
-    const { refreshToken } = req.body;
+    refreshToken = async (req: Request, res: Response) => {
+      try {
+        const { refreshToken } = req.body;
 
-    const result =
-      await this.authService.refreshToken(
-        refreshToken
-      );
+        const result =
+          await this.authService.refreshToken(
+            refreshToken
+          );
 
-    return res.status(200).json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Internal Server Error";
+        return res.status(200).json({
+          success: true,
+          data: result,
+        });
+      } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Internal Server Error";
 
-    return res.status(401).json({
-      success: false,
-      message,
-    });
-  }
-};
+          return res.status(401).json({
+            success: false,
+            message,
+          });
+        }
+    };
+
+    //logout 
+    logout = async (req: Request, res: Response) => {
+      try {
+        const result =
+          await this.authService.logout(
+            req.user.userId
+          );
+
+        return res.status(200).json({
+          success: true,
+          data: result,
+        });
+      } catch {
+        return res.status(500).json({
+          success: false,
+          message: "Internal Server Error",
+        });
+      }
+    };
 }

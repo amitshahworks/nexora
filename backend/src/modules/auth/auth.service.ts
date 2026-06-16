@@ -188,57 +188,74 @@ export class AuthService {
         };
         }
 
-        async refreshToken(refreshToken: string) {
-  // 1. Refresh token provided?
-  if (!refreshToken) {
-    throw new Error("Refresh token missing");
-  }
+    async refreshToken(refreshToken: string) {
 
-  // 2. Verify refresh token
-  const decoded = jwt.verify(
-    refreshToken,
-    process.env.JWT_REFRESH_SECRET!
-  ) as { userId: string };
-
-  // 3. Find user
-  const user = await prisma.user.findUnique({
-    where: {
-      id: decoded.userId,
-    },
-  });
-
-  if (!user) {
-    throw new Error("User not found");
-  }
-
-  // 4. Compare stored refresh token
-  if (user.refreshToken !== refreshToken) {
-    throw new Error("Invalid refresh token");
-  }
-
-  // 5. User active?
-  if (!user.isActive) {
-    throw new Error("Account is disabled");
-  }
-
-  // 6. Generate new access token
-  const accessToken = jwt.sign(
-    {
-      userId: user.id,
-      organizationId: user.organizationId,
-      role: user.role,
-    },
-    process.env.JWT_SECRET!,
-    {
-      expiresIn: "15m",
+    // 1. Refresh token provided?
+    if (!refreshToken) {
+        throw new Error("Refresh token missing");
     }
-  );
 
-  // 7. Return access token
-  return {
-    accessToken,
-  };
-}
+    // 2. Verify refresh token
+    const decoded = jwt.verify(
+        refreshToken,
+        process.env.JWT_REFRESH_SECRET!
+    ) as { userId: string };
+
+    // 3. Find user
+    const user = await prisma.user.findUnique({
+        where: {
+        id: decoded.userId,
+        },
+    });
+
+    if (!user) {
+        throw new Error("User not found");
+    }
+
+    // 4. Compare stored refresh token
+    if (user.refreshToken !== refreshToken) {
+        throw new Error("Invalid refresh token");
+    }
+
+    // 5. User active?
+    if (!user.isActive) {
+        throw new Error("Account is disabled");
+    }
+
+    // 6. Generate new access token
+    const accessToken = jwt.sign(
+        {
+        userId: user.id,
+        organizationId: user.organizationId,
+        role: user.role,
+        },
+        process.env.JWT_SECRET!,
+        {
+        expiresIn: "15m",
+        }
+    );
+
+    // 7. Return access token
+    return {
+        accessToken,
+    };
+    }
+
+    async logout(userId: string) {
+        await prisma.user.update({
+            where: {
+            id: userId,
+            },
+
+            data: {
+            refreshToken: null,
+            },
+        });
+
+        return {
+            message: "Logged out successfully",
+        };
+    }
 
    
 }

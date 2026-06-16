@@ -4,6 +4,7 @@ import { AuthController } from "./auth.controller";
 import { registerSchema, loginSchema, } from "./auth.validation";
 
 import { validate } from "../../middlewares/validate.middleware";
+import { authMiddleware } from "../../middlewares/auth.middleware";
 
 const router = Router();
 
@@ -25,6 +26,12 @@ router.post(
 router.post(
   "/refresh",
   authController.refreshToken
+);
+
+router.post(
+  "/logout",
+  authMiddleware,
+  authController.logout
 );
 
 export default router;
