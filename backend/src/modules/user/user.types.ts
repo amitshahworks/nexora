@@ -14,3 +14,10 @@ export interface UpdateUserRoleInput {
 export interface UpdateUserStatusInput {
   isActive: boolean;
 }
+
+export interface GetUsersQuery {
+    page?: number;
+    limit?: number;
+    search?: string;
+    role?: Role;
+}

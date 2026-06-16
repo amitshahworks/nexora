@@ -7,12 +7,56 @@ import { CreateUserInput } from "./user.types";
 import { UpdateUserRoleInput } from "./user.types";
 import { UpdateUserStatusInput } from "./user.types";
 
-export class UserService {async getUsers(organizationId: string) {
+import { GetUsersQuery } from "./user.types";
+
+export class UserService {
+  
+  async getUsers(organizationId: string, query: GetUsersQuery) {
+
+    const page = Number(query.page) || 1;
+
+    const limit = Number(query.limit) || 10;
+
+    const skip = (page - 1) * limit;
+
+    const where: any = {
+          organizationId,
+        };
+
+    if (query.search) {
+      where.OR = [
+        {
+          name: {
+            contains: query.search,
+            mode: "insensitive",
+          },
+        },
+        { 
+          email: {
+            contains: query.search,
+            mode: "insensitive",
+          },
+        },
+      ];
+    }
+
+    if (query.role) {
+      where.role = query.role;
+    }
+
+    const total =
+      await prisma.user.count({
+        where,
+      });
+
     const users =
       await prisma.user.findMany({
-        where: {
-          organizationId,
-        },
+          where,
+
+          skip,
+
+          take: limit,
+       
 
         select: {
           id: true,
@@ -27,8 +71,17 @@ export class UserService {async getUsers(organizationId: string) {
         },
       });
 
-    return users;
-  }
+    return {
+      users,
+      pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+    };
+  
+}
 
   async getCurrentUser(userId: string) {
         const user =
@@ -106,6 +159,7 @@ export class UserService {async getUsers(organizationId: string) {
 
     // Update user role
     async updateUserRole(
+      currentUserId: string,
       userId: string,
       organizationId: string,
       data: UpdateUserRoleInput
@@ -122,6 +176,13 @@ export class UserService {async getUsers(organizationId: string) {
         throw new AppError(
           "User not found",
           404
+        );
+      }
+
+      if (user.id === currentUserId) {
+        throw new AppError(
+          "You cannot change your own role",
+          400
         );
       }
 
@@ -149,6 +210,7 @@ export class UserService {async getUsers(organizationId: string) {
 
     // Update user status
     async updateUserStatus(
+      currentUserId: string,
       userId: string,
       organizationId: string,
       data: UpdateUserStatusInput
@@ -166,6 +228,13 @@ export class UserService {async getUsers(organizationId: string) {
         throw new AppError(
           "User not found",
           404
+        );
+      }
+
+      if (user.id === currentUserId) {
+        throw new AppError(
+          "You cannot change your own status",
+          400
         );
       }
 
