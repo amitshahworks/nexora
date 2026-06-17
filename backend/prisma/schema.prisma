@@ -28,6 +28,13 @@ enum LeadStatus {
   LOST
 }
 
+enum ActivityType {
+  CREATED
+  ASSIGNED
+  STATUS_CHANGED
+  NOTE_ADDED
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
@@ -37,6 +44,8 @@ model Organization {
   users User[]
 
   leads Lead[]
+
+  activities LeadActivity[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -65,6 +74,8 @@ model User {
 
   assignedLeads Lead[] @relation("LeadAssignee")
 
+  activities LeadActivity[]
+
   organization Organization @relation(fields: [organizationId], references: [id])
 }
 
@@ -86,7 +97,31 @@ model Lead {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  activities LeadActivity[]
+
   organization Organization @relation(fields: [organizationId], references: [id])
 
   assignedTo User? @relation("LeadAssignee", fields: [assignedToId], references: [id])
+}
+
+model LeadActivity {
+  id String @id @default(uuid())
+
+  organizationId String
+
+  leadId String
+
+  userId String?
+
+  type ActivityType
+
+  message String
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation( fields: [organizationId], references: [id])
+
+  lead Lead @relation(fields: [leadId], references: [id])
+
+  user User? @relation(fields: [userId], references: [id])
 }

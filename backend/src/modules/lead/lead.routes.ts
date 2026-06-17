@@ -21,6 +21,12 @@ router.get(
 );
 
 router.get(
+  "/:id/activities",
+  authMiddleware,
+  leadController.getLeadActivities
+);
+
+router.get(
   "/:id",
   authMiddleware,
   leadController.getLeadById

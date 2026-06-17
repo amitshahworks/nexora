@@ -110,4 +110,23 @@ export class LeadController {
       });
     }
   );
+
+  getLeadActivities = asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+
+      const activities =
+        await this.leadService.getLeadActivities(
+          req.user.organizationId,
+          req.params.id as string
+        );
+
+      return res.status(200).json({
+        success: true,
+        data: activities,
+      });
+    }
+  );
 }

@@ -1,4 +1,4 @@
-import { LeadStatus } from "@prisma/client/wasm";
+import { ActivityType, LeadStatus } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/app-error";
 import { CreateLeadInput, GetLeadsQuery} from "./lead.types";
@@ -39,6 +39,20 @@ export class LeadService {
           },
         },
       });
+
+      await prisma.leadActivity.create({
+        data: {
+            organizationId,
+
+            leadId: lead.id,
+
+            userId: data.assignedToId ?? null,
+
+            type: ActivityType.CREATED,
+
+            message: "Lead created",
+        },
+        });
 
     return lead;
   }
@@ -225,6 +239,21 @@ export class LeadService {
         },
         });
 
+        await prisma.leadActivity.create({
+        data: {
+            organizationId,
+
+            leadId,
+
+            userId: assignedToId,
+
+            type: ActivityType.ASSIGNED,
+
+            message: `Lead assigned to ${counselor.name}`,
+        },
+        });
+        
+
     return updatedLead;
     }
 
@@ -249,6 +278,8 @@ export class LeadService {
         );
     }
 
+    const oldStatus = lead.status;
+
     const updatedLead =
         await prisma.lead.update({
         where: {
@@ -270,7 +301,49 @@ export class LeadService {
         },
         });
 
+        await prisma.leadActivity.create({
+        data: {
+            organizationId,
+
+            leadId,
+
+            type: ActivityType.STATUS_CHANGED,
+
+            message: `Status changed from ${oldStatus} to ${status}`,
+        },
+        });
+
     return updatedLead;
+    }
+
+    async getLeadActivities(
+    organizationId: string,
+    leadId: string
+    ) {
+
+    const activities =
+        await prisma.leadActivity.findMany({
+        where: {
+            organizationId,
+            leadId,
+        },
+
+        include: {
+            user: {
+            select: {
+                id: true,
+                name: true,
+                email: true,
+            },
+            },
+        },
+
+        orderBy: {
+            createdAt: "desc",
+        },
+        });
+
+    return activities;
     }
 
 }
