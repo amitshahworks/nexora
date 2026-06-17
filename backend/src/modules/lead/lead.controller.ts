@@ -4,6 +4,9 @@ import { asyncHandler } from "../../utils/async-handler";
 import { ApiResponse } from "../../utils/api-response";
 
 import { LeadService } from "./lead.service";
+import { AppError } from "../../utils/app-error";
+import { prisma } from "../../config/prisma";
+import { LeadStatus } from "@prisma/client/index-browser";
 
 export class LeadController {
 
@@ -48,4 +51,63 @@ export class LeadController {
         });
     }
     );
+
+    getLeadById = asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+
+        const lead =
+          await this.leadService.getLeadById(
+            req.user.organizationId,
+            req.params.id as string
+          );
+
+        return res.status(200).json({
+          success: true,
+          data: lead,
+        });
+      }
+    );
+
+    assignLead = asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+
+      const lead =
+        await this.leadService.assignLead(
+          req.user.organizationId,
+          req.params.id as string,
+          req.body.assignedToId
+        );
+
+      return res.status(200).json({
+        success: true,
+        data: lead,
+      });
+    }
+  );
+
+  updateLeadStatus = asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+
+      const lead =
+        await this.leadService.updateLeadStatus(
+          req.user.organizationId,
+          req.params.id as string,
+          req.body.status
+        );
+
+      return res.status(200).json({
+        success: true,
+        data: lead,
+      });
+    }
+  );
 }

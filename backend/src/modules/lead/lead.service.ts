@@ -1,4 +1,6 @@
+import { LeadStatus } from "@prisma/client/wasm";
 import { prisma } from "../../config/prisma";
+import { AppError } from "../../utils/app-error";
 import { CreateLeadInput, GetLeadsQuery} from "./lead.types";
 
 export class LeadService {
@@ -130,6 +132,145 @@ export class LeadService {
             Math.ceil(total / limit),
         },
     };
+    }
+
+    async getLeadById(
+    organizationId: string,
+    leadId: string
+    ) {
+
+    const lead =
+        await prisma.lead.findFirst({
+        where: {
+            id: leadId,
+            organizationId,
+        },
+
+        include: {
+            assignedTo: {
+            select: {
+                id: true,
+                name: true,
+                email: true,
+            },
+            },
+        },
+        });
+
+    if (!lead) {
+        throw new AppError(
+        "Lead not found",
+        404
+        );
+    }
+
+    return lead;
+    }
+
+    async assignLead(
+    organizationId: string,
+    leadId: string,
+    assignedToId: string
+    ) {
+
+    const counselor =
+        await prisma.user.findFirst({
+        where: {
+            id: assignedToId,
+            organizationId,
+            isActive: true,
+        },
+        });
+
+    if (!counselor) {
+        throw new AppError(
+        "User not found or inactive",
+        404
+        );
+    }
+
+    const lead =
+        await prisma.lead.findFirst({
+        where: {
+            id: leadId,
+            organizationId,
+        },
+        });
+
+    if (!lead) {
+        throw new AppError(
+        "Lead not found",
+        404
+        );
+    }
+
+    const updatedLead =
+        await prisma.lead.update({
+        where: {
+            id: leadId,
+        },
+
+        data: {
+            assignedToId,
+        },
+
+        include: {
+            assignedTo: {
+            select: {
+                id: true,
+                name: true,
+                email: true,
+            },
+            },
+        },
+        });
+
+    return updatedLead;
+    }
+
+    async updateLeadStatus(
+    organizationId: string,
+    leadId: string,
+    status: LeadStatus
+    ) {
+
+    const lead =
+        await prisma.lead.findFirst({
+        where: {
+            id: leadId,
+            organizationId,
+        },
+        });
+
+    if (!lead) {
+        throw new AppError(
+        "Lead not found",
+        404
+        );
+    }
+
+    const updatedLead =
+        await prisma.lead.update({
+        where: {
+            id: leadId,
+        },
+
+        data: {
+            status,
+        },
+
+        include: {
+            assignedTo: {
+            select: {
+                id: true,
+                name: true,
+                email: true,
+            },
+            },
+        },
+        });
+
+    return updatedLead;
     }
 
 }

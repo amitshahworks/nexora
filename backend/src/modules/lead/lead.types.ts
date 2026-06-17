@@ -1,3 +1,9 @@
+import { LeadStatus } from "@prisma/client";
+
+export interface UpdateLeadStatusInput {
+  status: LeadStatus;
+}
+
 export interface CreateLeadInput {
   name: string;
   phone: string;
@@ -13,4 +19,8 @@ export interface GetLeadsQuery {
   search?: string;
   status?: string;
   assignedToId?: string;
+}
+
+export interface AssignLeadInput {
+  assignedToId: string;
 }

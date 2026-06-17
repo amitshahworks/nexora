@@ -7,7 +7,7 @@ import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 
-import { createLeadSchema } from "./lead.validation";
+import { assignLeadSchema, createLeadSchema, updateLeadStatusSchema } from "./lead.validation";
 
 const router = Router();
 
@@ -20,6 +20,12 @@ router.get(
   leadController.getLeads
 );
 
+router.get(
+  "/:id",
+  authMiddleware,
+  leadController.getLeadById
+);
+
 router.post(
   "/",
   authMiddleware,
@@ -29,6 +35,25 @@ router.post(
   ),
   validate(createLeadSchema),
   leadController.createLead
+);
+
+router.patch(
+  "/:id/assign",
+  authMiddleware,
+  authorize(Role.ADMIN),
+  validate(assignLeadSchema),
+  leadController.assignLead
+);
+
+router.patch(
+  "/:id/status",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR
+  ),
+  validate(updateLeadStatusSchema),
+  leadController.updateLeadStatus
 );
 
 

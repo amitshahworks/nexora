@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { LeadStatus, Role } from "@prisma/client";
+
 
 export const createLeadSchema =
   z.object({
@@ -14,4 +16,16 @@ export const createLeadSchema =
 
     assignedToId:
       z.string().uuid().optional(),
+  });
+
+  export const assignLeadSchema =
+  z.object({
+    assignedToId:
+      z.string().uuid(),
+  });
+
+  export const updateLeadStatusSchema =
+  z.object({
+    status:
+      z.nativeEnum(LeadStatus),
   });
