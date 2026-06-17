@@ -20,6 +20,14 @@ enum Role {
   VIEWER
 }
 
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  ADMISSION_DONE
+  LOST
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
@@ -27,6 +35,8 @@ model Organization {
   plan Plan   @default(FREE)
 
   users User[]
+
+  leads Lead[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -53,5 +63,30 @@ model User {
 
   updatedAt DateTime @updatedAt
 
+  assignedLeads Lead[] @relation("LeadAssignee")
+
   organization Organization @relation(fields: [organizationId], references: [id])
+}
+
+model Lead {
+  id String @id @default(uuid())
+
+  organizationId String
+  assignedToId   String?
+
+  name   String
+  email  String?
+  phone  String
+  source String?
+
+  status LeadStatus @default(NEW)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  assignedTo User? @relation("LeadAssignee", fields: [assignedToId], references: [id])
 }

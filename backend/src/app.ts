@@ -5,6 +5,8 @@ import { errorMiddleware } from "./middlewares/error.middleware";
 import authRoutes from "./modules/auth/auth.routes";
 import userRoutes from "./modules/user/user.routes";
 
+import  LeadRoutes  from "./modules/lead/lead.routes";
+
 const app = express();
 
 app.use(express.json());
@@ -18,7 +20,7 @@ app.get("/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
-
+app.use("/api/leads", LeadRoutes);
 app.use(errorMiddleware);
 
 export default app;
