@@ -35,6 +35,12 @@ enum ActivityType {
   NOTE_ADDED
 }
 
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  MISSED
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
@@ -46,6 +52,8 @@ model Organization {
   leads Lead[]
 
   notes LeadNote[]
+
+  followUps FollowUp[]
 
   activities LeadActivity[]
 
@@ -78,6 +86,8 @@ model User {
 
   notes LeadNote[]
 
+  followUps FollowUp[]
+
   activities LeadActivity[]
 
   organization Organization @relation(fields: [organizationId], references: [id])
@@ -102,6 +112,8 @@ model Lead {
   updatedAt DateTime @updatedAt
 
   LeadNotes LeadNote[]
+
+  followUps FollowUp[]
 
   activities LeadActivity[]
 
@@ -150,4 +162,27 @@ model LeadNote {
   lead Lead @relation(fields: [leadId], references: [id])
 
   user User @relation(fields: [userId], references: [id])
+}
+
+model FollowUp {
+  id String @id @default(uuid())
+
+  organizationId String
+  leadId String
+  userId String
+
+  title String
+  notes String?
+
+  dueDate DateTime
+
+  status FollowUpStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id])
+
+  user User @relation(fields: [userId], references: [id])
+
+  organization Organization @relation(fields: [organizationId], references: [id])
 }
