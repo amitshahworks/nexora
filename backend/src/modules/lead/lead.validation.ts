@@ -29,3 +29,8 @@ export const createLeadSchema =
     status:
       z.nativeEnum(LeadStatus),
   });
+
+  export const createLeadNoteSchema =
+  z.object({
+    note: z.string().min(1),
+  });

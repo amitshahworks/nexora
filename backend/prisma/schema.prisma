@@ -45,6 +45,8 @@ model Organization {
 
   leads Lead[]
 
+  notes LeadNote[]
+
   activities LeadActivity[]
 
   createdAt DateTime @default(now())
@@ -74,6 +76,8 @@ model User {
 
   assignedLeads Lead[] @relation("LeadAssignee")
 
+  notes LeadNote[]
+
   activities LeadActivity[]
 
   organization Organization @relation(fields: [organizationId], references: [id])
@@ -96,6 +100,8 @@ model Lead {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  LeadNotes LeadNote[]
 
   activities LeadActivity[]
 
@@ -124,4 +130,24 @@ model LeadActivity {
   lead Lead @relation(fields: [leadId], references: [id])
 
   user User? @relation(fields: [userId], references: [id])
+}
+
+model LeadNote {
+  id String @id @default(uuid())
+
+  organizationId String
+
+  leadId String
+
+  userId String
+
+  note String
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  lead Lead @relation(fields: [leadId], references: [id])
+
+  user User @relation(fields: [userId], references: [id])
 }

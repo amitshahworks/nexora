@@ -329,6 +329,12 @@ export class LeadService {
         },
 
         include: {
+            lead:{
+                select:{
+                    id: true,
+                    name: true,
+                },
+            },
             user: {
             select: {
                 id: true,
@@ -344,6 +350,98 @@ export class LeadService {
         });
 
     return activities;
+    }
+
+    async createLeadNote(
+    organizationId: string,
+    leadId: string,
+    userId: string,
+    note: string
+    ) {
+
+    const lead =
+        await prisma.lead.findFirst({
+        where: {
+            id: leadId,
+            organizationId,
+        },
+        });
+
+    if (!lead) {
+        throw new AppError(
+        "Lead not found",
+        404
+        );
+    }
+
+    const leadNote =
+        await prisma.leadNote.create({
+        data: {
+            organizationId,
+            leadId,
+            userId,
+            note,
+        },
+
+        include: {
+            user: {
+            select: {
+                id: true,
+                name: true,
+                email: true,
+            },
+            },
+        },
+        });
+
+    await prisma.leadActivity.create({
+        data: {
+        organizationId,
+        leadId,
+        userId,
+
+        type: ActivityType.NOTE_ADDED,
+
+        message: "Note added",
+        },
+    });
+
+    return leadNote;
+    }
+
+
+    async getLeadNotes(
+    organizationId: string,
+    leadId: string
+    ) {
+
+    return prisma.leadNote.findMany({
+        where: {
+        organizationId,
+        leadId,
+        },
+
+        include: {
+        lead: {
+            select: {
+            id: true,
+            name: true,
+            },
+        },
+
+        user: {
+            select: {
+            id: true,
+            name: true,
+            email: true,
+            },
+        },
+        },
+
+        orderBy: {
+        createdAt: "desc",
+        },
+    });
     }
 
 }

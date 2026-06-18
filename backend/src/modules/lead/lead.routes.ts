@@ -1,3 +1,5 @@
+
+
 import { Router } from "express";
 import { Role } from "@prisma/client";
 
@@ -7,7 +9,7 @@ import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 
-import { assignLeadSchema, createLeadSchema, updateLeadStatusSchema } from "./lead.validation";
+import { assignLeadSchema, createLeadSchema, updateLeadStatusSchema, createLeadNoteSchema } from "./lead.validation";
 
 const router = Router();
 
@@ -32,6 +34,12 @@ router.get(
   leadController.getLeadById
 );
 
+router.get(
+  "/:id/notes",
+  authMiddleware,
+  leadController.getLeadNotes
+);
+
 router.post(
   "/",
   authMiddleware,
@@ -41,6 +49,17 @@ router.post(
   ),
   validate(createLeadSchema),
   leadController.createLead
+);
+
+router.post(
+  "/:id/notes",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR
+  ),
+  validate(createLeadNoteSchema),
+  leadController.createLeadNote
 );
 
 router.patch(
@@ -61,6 +80,8 @@ router.patch(
   validate(updateLeadStatusSchema),
   leadController.updateLeadStatus
 );
+
+
 
 
 export default router;

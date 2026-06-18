@@ -129,4 +129,44 @@ export class LeadController {
       });
     }
   );
+
+  createLeadNote = asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+
+      const note =
+        await this.leadService.createLeadNote(
+          req.user.organizationId,
+          req.params.id as string,
+          req.user.userId,
+          req.body.note
+        );
+
+      return res.status(201).json({
+        success: true,
+        data: note,
+      });
+    }
+  );
+
+  getLeadNotes = asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+
+      const notes =
+        await this.leadService.getLeadNotes(
+          req.user.organizationId,
+          req.params.id as string
+        );
+
+      return res.status(200).json({
+        success: true,
+        data: notes,
+      });
+    }
+  );
 }
