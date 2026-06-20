@@ -1,7 +1,5 @@
-import {
-  FollowUpStatus,
-} from "@prisma/client";
-
+import {FollowUpStatus, NotificationType} from "@prisma/client";
+import { createNotification } from "../notification/notification.helper";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/app-error";
 
@@ -64,6 +62,20 @@ export class FollowUpService {
           },
         },
       });
+
+      await createNotification({
+      organizationId,
+
+      userId,
+
+      title: "New Follow Up",
+
+      message:
+        `Follow up created for ${lead.name}`,
+
+      type:
+        NotificationType.FOLLOWUP_DUE,
+    });
 
     return followUp;
   }

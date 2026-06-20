@@ -10,6 +10,8 @@ import  LeadRoutes  from "./modules/lead/lead.routes";
 import followUpRoutes from "./modules/followup/followup.routes"
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 
+import notificationRoutes from "./modules/notification/notification.routes";
+
 const app = express();
 
 app.use(express.json());
@@ -26,6 +28,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/leads", LeadRoutes);
 app.use("/api/followups", followUpRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/notifications", notificationRoutes);
 app.use(errorMiddleware);
 
 export default app;

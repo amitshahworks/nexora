@@ -41,6 +41,13 @@ enum FollowUpStatus {
   MISSED
 }
 
+enum NotificationType {
+  LEAD_ASSIGNED
+  FOLLOWUP_DUE
+  STATUS_CHANGED
+  SYSTEM
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
@@ -54,6 +61,8 @@ model Organization {
   notes LeadNote[]
 
   followUps FollowUp[]
+
+  notifications Notification[]
 
   activities LeadActivity[]
 
@@ -87,6 +96,8 @@ model User {
   notes LeadNote[]
 
   followUps FollowUp[]
+
+  notifications Notification[]
 
   activities LeadActivity[]
 
@@ -185,4 +196,26 @@ model FollowUp {
   user User @relation(fields: [userId], references: [id])
 
   organization Organization @relation(fields: [organizationId], references: [id])
+}
+
+model Notification {
+  id String @id @default(uuid())
+
+  organizationId String
+
+  userId String
+
+  title String
+
+  message String
+
+  type NotificationType
+
+  isRead Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  user User @relation(fields: [userId], references: [id])
 }
