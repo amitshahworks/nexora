@@ -7,6 +7,8 @@ import userRoutes from "./modules/user/user.routes";
 
 import  LeadRoutes  from "./modules/lead/lead.routes";
 
+import followUpRoutes from "./modules/followup/followup.routes"
+
 const app = express();
 
 app.use(express.json());
@@ -21,6 +23,7 @@ app.get("/health", (_req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/leads", LeadRoutes);
+app.use("/api/followups", followUpRoutes);
 app.use(errorMiddleware);
 
 export default app;

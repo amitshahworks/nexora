@@ -1,3 +1,7 @@
+import {
+  FollowUpStatus,
+} from "@prisma/client";
+
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/app-error";
 
@@ -14,6 +18,54 @@ export class FollowUpService {
     data: CreateFollowUpInput
   ) {
 
+    const lead =
+      await prisma.lead.findFirst({
+        where: {
+          id: leadId,
+          organizationId,
+        },
+      });
+
+    if (!lead) {
+      throw new AppError(
+        "Lead not found",
+        404
+      );
+    }
+
+    const followUp =
+      await prisma.followUp.create({
+        data: {
+          organizationId,
+          leadId,
+          userId,
+
+          title: data.title,
+          notes: data.notes,
+          dueDate: new Date(
+            data.dueDate
+          ),
+        },
+
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+
+          lead: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      });
+
+    return followUp;
   }
 
   async getLeadFollowUps(
@@ -21,14 +73,81 @@ export class FollowUpService {
     leadId: string
   ) {
 
+    return prisma.followUp.findMany({
+      where: {
+        organizationId,
+        leadId,
+      },
+
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+
+        lead: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+
+      orderBy: {
+        dueDate: "asc",
+      },
+    });
   }
 
   async updateFollowUpStatus(
     organizationId: string,
     followUpId: string,
-    status: any
+    status: FollowUpStatus
   ) {
 
-  }
+    const followUp =
+      await prisma.followUp.findFirst({
+        where: {
+          id: followUpId,
+          organizationId,
+        },
+      });
 
+    if (!followUp) {
+      throw new AppError(
+        "Follow up not found",
+        404
+      );
+    }
+
+    return prisma.followUp.update({
+      where: {
+        id: followUpId,
+      },
+
+      data: {
+        status,
+      },
+
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+
+        lead: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+  }
 }

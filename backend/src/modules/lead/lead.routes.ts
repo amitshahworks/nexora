@@ -1,4 +1,5 @@
-
+import { FollowUpController } from "../followup/followup.controller";
+import { createFollowUpSchema,} from "../followup/followup.validation"
 
 import { Router } from "express";
 import { Role } from "@prisma/client";
@@ -15,6 +16,9 @@ const router = Router();
 
 const leadController =
   new LeadController();
+
+const followUpController =
+  new FollowUpController();
 
 router.get(
   "/",
@@ -79,6 +83,27 @@ router.patch(
   ),
   validate(updateLeadStatusSchema),
   leadController.updateLeadStatus
+);
+
+router.post(
+  "/:id/followups",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR
+  ),
+  validate(
+    createFollowUpSchema
+  ),
+  followUpController
+    .createFollowUp
+);
+
+router.get(
+  "/:id/followups",
+  authMiddleware,
+  followUpController
+    .getLeadFollowUps
 );
 
 
