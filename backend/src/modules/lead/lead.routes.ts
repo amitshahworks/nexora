@@ -11,6 +11,7 @@ import { authorize } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 
 import { assignLeadSchema, createLeadSchema, updateLeadStatusSchema, createLeadNoteSchema } from "./lead.validation";
+import { upload } from "../../middlewares/upload.middleware";
 
 const router = Router();
 
@@ -26,24 +27,6 @@ router.get(
   leadController.getLeads
 );
 
-router.get(
-  "/:id/activities",
-  authMiddleware,
-  leadController.getLeadActivities
-);
-
-router.get(
-  "/:id",
-  authMiddleware,
-  leadController.getLeadById
-);
-
-router.get(
-  "/:id/notes",
-  authMiddleware,
-  leadController.getLeadNotes
-);
-
 router.post(
   "/",
   authMiddleware,
@@ -56,6 +39,52 @@ router.post(
 );
 
 router.post(
+  "/import",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR
+  ),
+  upload.single("file"),
+  leadController.importLeads
+);
+
+router.get(
+  "/export",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR
+  ),
+  leadController.exportLeads
+);
+
+router.get(
+  "/:id/activities",
+  authMiddleware,
+  leadController.getLeadActivities
+);
+
+router.get(
+  "/:id/notes",
+  authMiddleware,
+  leadController.getLeadNotes
+);
+
+router.get(
+  "/:id/followups",
+  authMiddleware,
+  followUpController
+    .getLeadFollowUps
+);
+
+router.get(
+  "/:id",
+  authMiddleware,
+  leadController.getLeadById
+);
+
+router.post(
   "/:id/notes",
   authMiddleware,
   authorize(
@@ -64,6 +93,20 @@ router.post(
   ),
   validate(createLeadNoteSchema),
   leadController.createLeadNote
+);
+
+router.post(
+  "/:id/followups",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR
+  ),
+  validate(
+    createFollowUpSchema
+  ),
+  followUpController
+    .createFollowUp
 );
 
 router.patch(
@@ -84,28 +127,6 @@ router.patch(
   validate(updateLeadStatusSchema),
   leadController.updateLeadStatus
 );
-
-router.post(
-  "/:id/followups",
-  authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
-  validate(
-    createFollowUpSchema
-  ),
-  followUpController
-    .createFollowUp
-);
-
-router.get(
-  "/:id/followups",
-  authMiddleware,
-  followUpController
-    .getLeadFollowUps
-);
-
 
 
 

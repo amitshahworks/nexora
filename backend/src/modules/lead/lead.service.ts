@@ -1,7 +1,8 @@
-import { ActivityType, LeadStatus } from "@prisma/client";
+import { ActivityType, LeadStatus, NotificationType } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/app-error";
 import { CreateLeadInput, GetLeadsQuery} from "./lead.types";
+import { createNotification, } from "../notification/notification.helper";
 
 export class LeadService {
 
@@ -53,6 +54,16 @@ export class LeadService {
             message: "Lead created",
         },
         });
+
+        if (data.assignedToId) {
+        await createNotification({
+            organizationId,
+            userId: data.assignedToId,
+            title: "New Lead Assigned",
+            message: `${lead.name} has been assigned to you.`,
+            type: NotificationType.LEAD_ASSIGNED,
+        });
+        }
 
     return lead;
   }
@@ -252,6 +263,19 @@ export class LeadService {
             message: `Lead assigned to ${counselor.name}`,
         },
         });
+
+        await createNotification({
+        organizationId,
+
+        userId: assignedToId,
+
+        title: "New Lead Assigned",
+
+        message:
+            `${lead.name} has been assigned to you.`,
+
+        type:NotificationType.LEAD_ASSIGNED,
+        });
         
 
     return updatedLead;
@@ -300,6 +324,23 @@ export class LeadService {
             },
         },
         });
+
+        if (lead.assignedToId) {
+        await createNotification({
+            organizationId,
+
+            userId:
+            lead.assignedToId,
+
+            title:
+            "Lead Status Updated",
+
+            message:
+            `${lead.name} status changed to ${status}`,
+
+            type: NotificationType.STATUS_CHANGED,
+        });
+        }
 
         await prisma.leadActivity.create({
         data: {
@@ -405,7 +446,6 @@ export class LeadService {
         message: "Note added",
         },
     });
-
     return leadNote;
     }
 
@@ -440,6 +480,48 @@ export class LeadService {
 
         orderBy: {
         createdAt: "desc",
+        },
+    });
+    }
+
+    async importLeads(
+    organizationId: string,
+    leads: any[]
+    ) {
+    const data = leads.map((lead) => ({
+        organizationId,
+        name: lead.name,
+        phone: lead.phone,
+        email: lead.email,
+        source: lead.source,
+        notes: lead.notes,
+    }));
+
+    await prisma.lead.createMany({
+        data,
+        skipDuplicates: true,
+    });
+
+    return {
+        imported: data.length,
+    };
+    }
+
+    async exportLeads(
+    organizationId: string
+    ) {
+    return prisma.lead.findMany({
+        where: {
+        organizationId,
+        },
+
+        select: {
+        name: true,
+        phone: true,
+        email: true,
+        source: true,
+        status: true,
+        createdAt: true,
         },
     });
     }

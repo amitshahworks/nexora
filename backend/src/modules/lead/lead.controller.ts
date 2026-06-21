@@ -7,6 +7,9 @@ import { LeadService } from "./lead.service";
 import { AppError } from "../../utils/app-error";
 import { prisma } from "../../config/prisma";
 import { LeadStatus } from "@prisma/client/index-browser";
+import csv from "csv-parser";
+import { Readable } from "stream";
+import { Parser } from "json2csv";
 
 export class LeadController {
 
@@ -169,4 +172,71 @@ export class LeadController {
       });
     }
   );
+
+  importLeads = asyncHandler(
+    async (req, res) => {
+      if (!req.file) {
+        throw new AppError(
+          "CSV file is required",
+          400
+        );
+      }
+
+      const results: any[] = [];
+
+      const stream = Readable.from(
+        req.file.buffer
+      );
+
+      await new Promise<void>(
+        (resolve, reject) => {
+          stream
+            .pipe(csv())
+            .on("data", (data) => {
+              results.push(data);
+            })
+            .on("end", () => resolve())
+            .on("error", reject);
+        }
+      );
+
+      const response =
+        await this.leadService.importLeads(
+          req.user.organizationId,
+          results
+        );
+
+      return res.status(200).json({
+        success: true,
+        data: response,
+      });
+    }
+  );
+
+  exportLeads = asyncHandler(
+    async (req, res) => {
+      const leads =
+        await this.leadService.exportLeads(
+          req.user.organizationId
+        );
+
+      const parser =
+        new Parser();
+
+      const csv =
+        parser.parse(leads);
+
+      res.header(
+        "Content-Type",
+        "text/csv"
+      );
+
+      res.attachment(
+        "leads.csv"
+      );
+
+      return res.send(csv);
+    }
+  );
+
 }
