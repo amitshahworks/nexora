@@ -66,6 +66,8 @@ model Organization {
 
   activities LeadActivity[]
 
+  documents LeadDocument[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -127,6 +129,8 @@ model Lead {
   followUps FollowUp[]
 
   activities LeadActivity[]
+
+  documents LeadDocument[]
 
   organization Organization @relation(fields: [organizationId], references: [id])
 
@@ -221,4 +225,20 @@ model Notification {
   organization Organization @relation(fields: [organizationId], references: [id])
 
   user User @relation(fields: [userId], references: [id])
+}
+
+model LeadDocument {
+  id             String   @id @default(uuid())
+  organizationId String
+  leadId         String
+
+  fileName       String
+  fileUrl        String
+  fileType       String
+  fileSize       Int
+
+  createdAt      DateTime @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  lead           Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 }

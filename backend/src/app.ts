@@ -1,5 +1,5 @@
 import express from "express";
-
+import path from "path";
 import { errorMiddleware } from "./middlewares/error.middleware";
 
 import authRoutes from "./modules/auth/auth.routes";
@@ -11,6 +11,7 @@ import followUpRoutes from "./modules/followup/followup.routes"
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 
 import notificationRoutes from "./modules/notification/notification.routes";
+import documentRoutes from "./modules/document/document.routes";
 
 const app = express();
 
@@ -23,6 +24,8 @@ app.get("/health", (_req, res) => {
   });
 });
 
+app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
+app.use("/api", documentRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/leads", LeadRoutes);
