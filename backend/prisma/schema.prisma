@@ -189,6 +189,9 @@ model FollowUp {
 
   status FollowUpStatus @default(PENDING)
 
+  notificationSent Boolean @default(false)
+  overdueReminderSent Boolean @default(false)
+
   createdAt DateTime @default(now())
 
   lead Lead @relation(fields: [leadId], references: [id])
