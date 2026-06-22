@@ -10,7 +10,7 @@ import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 
-import { assignLeadSchema, createLeadSchema, updateLeadStatusSchema, createLeadNoteSchema } from "./lead.validation";
+import { assignLeadSchema, createLeadSchema, updateLeadStatusSchema, updateLeadStageSchema, createLeadNoteSchema } from "./lead.validation";
 import { upload } from "../../middlewares/upload.middleware";
 
 const router = Router();
@@ -57,6 +57,12 @@ router.get(
     Role.COUNSELOR
   ),
   leadController.exportLeads
+);
+
+router.get(
+  "/pipeline",
+  authMiddleware,
+  leadController.getPipeline
 );
 
 router.get(
@@ -127,6 +133,19 @@ router.patch(
   validate(updateLeadStatusSchema),
   leadController.updateLeadStatus
 );
+
+router.patch(
+  "/:id/stage",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR
+  ),
+  validate(updateLeadStageSchema),
+  leadController.updateLeadStage
+);
+
+
 
 
 

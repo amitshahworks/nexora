@@ -48,6 +48,16 @@ enum NotificationType {
   SYSTEM
 }
 
+enum LeadStage {
+  NEW
+  CONTACTED
+  COUNSELLING
+  DOCUMENT_PENDING
+  PAYMENT_PENDING
+  ADMISSION_DONE
+  LOST
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
@@ -118,6 +128,7 @@ model Lead {
   source String?
 
   status LeadStatus @default(NEW)
+  stage LeadStage @default(NEW)
 
   notes String?
 

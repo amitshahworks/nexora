@@ -25,9 +25,27 @@ router.get(
 );
 
 router.get(
+  "/activities",
+  authMiddleware,
+  dashboardController.getRecentActivities
+);
+
+router.get(
+  "/pipeline",
+  authMiddleware,
+  dashboardController.getPipeline
+);
+
+router.get(
   "/followups/today",
   authMiddleware,
   dashboardController.getTodayFollowUps
+);
+
+router.get(
+  "/followups/overdue",
+  authMiddleware,
+  dashboardController.getOverdueFollowUps
 );
 
 router.get(

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LeadStatus, Role } from "@prisma/client";
+import { LeadStatus, LeadStage } from "@prisma/client";
 
 
 export const createLeadSchema =
@@ -18,6 +18,11 @@ export const createLeadSchema =
       z.string().uuid().optional(),
   });
 
+  export const updateLeadStageSchema =
+  z.object({
+   stage: z.nativeEnum(LeadStage),
+  });
+
   export const assignLeadSchema =
   z.object({
     assignedToId:
@@ -34,3 +39,5 @@ export const createLeadSchema =
   z.object({
     note: z.string().min(1),
   });
+
+  

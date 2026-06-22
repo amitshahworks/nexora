@@ -1,4 +1,5 @@
 import { prisma } from "../../config/prisma";
+import { Role } from "@prisma/client";
 
 export class DashboardService {
 
@@ -102,6 +103,60 @@ export class DashboardService {
         }));
     }
 
+    async getPipeline(
+    organizationId: string
+    ) {
+    const pipeline =
+        await prisma.lead.groupBy({
+        by: ["stage"],
+
+        where: {
+            organizationId,
+        },
+
+        _count: {
+            stage: true,
+        },
+        });
+
+    return pipeline.map((item) => ({
+        stage: item.stage,
+        count: item._count.stage,
+    }));
+    }
+
+    async getRecentActivities(
+    organizationId: string
+    ) {
+    return prisma.leadActivity.findMany({
+        where: {
+        organizationId,
+        },
+
+        include: {
+        lead: {
+            select: {
+            id: true,
+            name: true,
+            },
+        },
+
+        user: {
+            select: {
+            id: true,
+            name: true,
+            },
+        },
+        },
+
+        orderBy: {
+        createdAt: "desc",
+        },
+
+        take: 20,
+    });
+    }
+
   async getTodayFollowUps(
     organizationId: string
     ) {
@@ -146,6 +201,41 @@ export class DashboardService {
     });
     }
 
+    async getOverdueFollowUps(
+    organizationId: string
+    ) {
+    return prisma.followUp.findMany({
+        where: {
+        organizationId,
+        status: "PENDING",
+        dueDate: {
+            lt: new Date(),
+        },
+        },
+
+        include: {
+        lead: {
+            select: {
+            id: true,
+            name: true,
+            phone: true,
+            },
+        },
+
+        user: {
+            select: {
+            id: true,
+            name: true,
+            },
+        },
+        },
+
+        orderBy: {
+        dueDate: "asc",
+        },
+    });
+    }
+
   async getCounselorStats(
     organizationId: string
     ) {
@@ -154,6 +244,7 @@ export class DashboardService {
         where: {
             organizationId,
             isActive: true,
+            role: Role.COUNSELOR,
         },
 
         select: {

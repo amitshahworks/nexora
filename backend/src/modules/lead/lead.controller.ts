@@ -5,8 +5,6 @@ import { ApiResponse } from "../../utils/api-response";
 
 import { LeadService } from "./lead.service";
 import { AppError } from "../../utils/app-error";
-import { prisma } from "../../config/prisma";
-import { LeadStatus } from "@prisma/client/index-browser";
 import csv from "csv-parser";
 import { Readable } from "stream";
 import { Parser } from "json2csv";
@@ -236,6 +234,36 @@ export class LeadController {
       );
 
       return res.send(csv);
+    }
+  );
+
+  updateLeadStage = asyncHandler(
+    async (req, res) => {
+      const lead =
+        await this.leadService.updateLeadStage(
+          req.user.organizationId,
+          req.params.id as string,
+          req.body.stage
+        );
+
+      res.status(200).json({
+        success: true,
+        data: lead,
+      });
+    }
+  );
+
+  getPipeline = asyncHandler(
+    async (req, res) => {
+      const pipeline =
+        await this.leadService.getPipeline(
+          req.user.organizationId
+        );
+
+      res.json({
+        success: true,
+        data: pipeline,
+      });
     }
   );
 

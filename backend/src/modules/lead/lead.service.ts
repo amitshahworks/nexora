@@ -1,4 +1,4 @@
-import { ActivityType, LeadStatus, NotificationType } from "@prisma/client";
+import { ActivityType, LeadStatus, NotificationType, LeadStage } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/app-error";
 import { CreateLeadInput, GetLeadsQuery} from "./lead.types";
@@ -524,6 +524,54 @@ export class LeadService {
         createdAt: true,
         },
     });
+    }
+
+    async updateLeadStage(
+    organizationId: string,
+    leadId: string,
+    stage: LeadStage
+    ) {
+    const lead =
+        await prisma.lead.findFirst({
+        where: {
+            id: leadId,
+            organizationId,
+        },
+        });
+
+    if (!lead) {
+        throw new AppError(
+        "Lead not found",
+        404
+        );
+    }
+
+    return prisma.lead.update({
+        where: {
+        id: leadId,
+        },
+
+        data: {
+        stage,
+        },
+    });
+    }
+
+    async getPipeline(organizationId: string) {
+    const pipeline = await prisma.lead.groupBy({
+        by: ["stage"],
+        where: {
+        organizationId,
+        },
+        _count: {
+        stage: true,
+        },
+    });
+
+    return pipeline.map((item) => ({
+        stage: item.stage,
+        count: item._count.stage,
+    }));
     }
 
 }

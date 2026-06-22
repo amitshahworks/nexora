@@ -54,6 +54,44 @@ export class DashboardController {
       }
     );
 
+    getPipeline =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const pipeline =
+          await this.dashboardService
+            .getPipeline(
+              req.user.organizationId
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: pipeline,
+        });
+      }
+  );
+
+  getRecentActivities =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const activities =
+          await this.dashboardService
+            .getRecentActivities(
+              req.user.organizationId
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: activities,
+        });
+      }
+    );
+
   getTodayFollowUps =
     asyncHandler(
       async (
@@ -64,6 +102,26 @@ export class DashboardController {
         const followUps =
           await this.dashboardService
             .getTodayFollowUps(
+              req.user.organizationId
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: followUps,
+        });
+      }
+    );
+
+    getOverdueFollowUps =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+
+        const followUps =
+          await this.dashboardService
+            .getOverdueFollowUps(
               req.user.organizationId
             );
 
