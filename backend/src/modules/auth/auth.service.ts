@@ -111,6 +111,9 @@ export class AuthService {
             where: {
             email,
             },
+            include: {
+                organization: true,
+            },
         });
 
         // 2. User exists?
@@ -188,6 +191,9 @@ export class AuthService {
             name: user.name,
             email: user.email,
             role: user.role,
+            organizationName: user.organization.name,
+            organizationId: user.organization.id,
+            organizationSlug: user.organization.slug,
             },
         };
         }

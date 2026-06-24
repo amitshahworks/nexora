@@ -16,7 +16,7 @@ export default function ProtectedRoute({
   if (!token) {
     return (
       <Navigate
-        to="/login"
+        to="/auth/login"
         replace
       />
     );

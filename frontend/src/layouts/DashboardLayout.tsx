@@ -1,10 +1,7 @@
 import { Outlet } from "react-router-dom";
 
-import AppSidebar
-  from "@/components/layout/AppSidebar";
-
-import AppNavbar
-  from "@/components/layout/AppNavbar";
+import AppSidebar from "@/layouts/components/AppSidebar";
+import AppNavbar from "@/layouts/components/AppNavbar";
 
 export default function DashboardLayout() {
   return (

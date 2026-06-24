@@ -1,11 +1,18 @@
-import { QueryClient } from "@tanstack/react-query";
-import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClientProvider,
+} from "@tanstack/react-query";
 
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { Toaster } from "@/components/ui/sonner";
+import {
+  TooltipProvider,
+} from "@/components/ui/tooltip";
 
-const queryClient =
-  new QueryClient();
+import {
+  Toaster,
+} from "@/components/ui/sonner";
+
+import {
+  queryClient,
+} from "@/services/queryClient";
 
 export function AppProviders({
   children,

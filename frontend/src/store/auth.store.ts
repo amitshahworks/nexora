@@ -1,10 +1,14 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 
 interface User {
   id: string;
   name: string;
   email: string;
   role: string;
+  organizationName?: string;
+  organizationId?: string;
+  organizationSlug?: string;
 }
 
 interface AuthState {
@@ -20,45 +24,29 @@ interface AuthState {
 }
 
 export const useAuthStore =
-  create<AuthState>((set) => ({
-    token:
-      localStorage.getItem("token"),
-
-    user: localStorage.getItem("user")
-      ? JSON.parse(
-          localStorage.getItem("user")!
-        )
-      : null,
-
-    login: (token, user) => {
-      localStorage.setItem(
-        "token",
-        token
-      );
-
-      localStorage.setItem(
-        "user",
-        JSON.stringify(user)
-      );
-
-      set({
-        token,
-        user,
-      });
-    },
-
-    logout: () => {
-      localStorage.removeItem(
-        "token"
-      );
-
-      localStorage.removeItem(
-        "user"
-      );
-
-      set({
+  create<AuthState>()(
+    persist(
+      (set) => ({
         token: null,
         user: null,
-      });
-    },
-  }));
+
+        login: (
+          token,
+          user
+        ) =>
+          set({
+            token,
+            user,
+          }),
+
+        logout: () =>
+          set({
+            token: null,
+            user: null,
+          }),
+      }),
+      {
+        name: "nexora-auth",
+      }
+    )
+  );
