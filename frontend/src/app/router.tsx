@@ -29,16 +29,30 @@ import DocumentsPage
 import SettingsPage
   from "@/features/settings/pages/SettingsPage";
 
+import ProtectedRoute
+  from "@/components/common/ProtectedRoute";
+
 export const router =
   createBrowserRouter([
     {
-      path: "/login",
-      element: <LoginPage />,
+      path: "/auth",
+      children: [
+        {
+          path: "login",
+        element: <LoginPage />,
+        },
+      ],
+      
     },
 
     {
       path: "/",
-      element: <DashboardLayout />,
+      element: (
+        <ProtectedRoute>
+      <DashboardLayout />
+      </ProtectedRoute>
+      ),
+
       children: [
         {
           index: true,

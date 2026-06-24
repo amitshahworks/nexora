@@ -13,7 +13,17 @@ import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 import notificationRoutes from "./modules/notification/notification.routes";
 import documentRoutes from "./modules/document/document.routes";
 
+import cors from "cors";
+
 const app = express();
+
+app.use(
+  cors({
+    origin:
+      "http://localhost:5173",
+    credentials: true,
+  })
+);
 
 app.use(express.json());
 app.use(express.urlencoded({extended: true}));
