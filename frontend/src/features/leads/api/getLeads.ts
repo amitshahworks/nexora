@@ -1,7 +1,24 @@
 import { api } from "@/services/api";
 
-export const getLeads = () =>
-  api.get("/leads");
+interface GetLeadsParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  stage?: string;
+}
+
+export const getLeads = (
+  params?: GetLeadsParams
+) =>
+  api.get("/leads", {
+    params,
+  });
+
+export const getLead = (
+  id: string
+) =>
+  api.get(`/leads/${id}`);
 
 export const createLead = (
   data: unknown

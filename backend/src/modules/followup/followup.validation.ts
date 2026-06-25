@@ -3,11 +3,17 @@ import { FollowUpStatus } from "@prisma/client";
 
 export const createFollowUpSchema =
   z.object({
-    title: z.string().min(2),
+    title: z
+      .string()
+      .min(2, "Title is required"),
 
-    notes: z.string().optional(),
+    notes: z
+      .string()
+      .optional(),
 
-    dueDate: z.string(),
+    dueDate: z
+      .string()
+      .datetime(),
   });
 
 export const updateFollowUpStatusSchema =
@@ -15,4 +21,9 @@ export const updateFollowUpStatusSchema =
     status: z.nativeEnum(
       FollowUpStatus
     ),
+  });
+
+export const idParamSchema =
+  z.object({
+    id: z.uuid(),
   });

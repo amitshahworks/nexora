@@ -81,4 +81,120 @@ export class FollowUpController {
         });
       }
     );
+
+    getAllFollowUps =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const followUps =
+          await this.followUpService
+            .getAllFollowUps(
+              req.user.organizationId
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: followUps,
+        });
+      }
+    );
+
+  getTodayFollowUps =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const followUps =
+          await this.followUpService
+            .getTodayFollowUps(
+              req.user.organizationId
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: followUps,
+        });
+      }
+    );
+
+  getUpcomingFollowUps =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const followUps =
+          await this.followUpService
+            .getUpcomingFollowUps(
+              req.user.organizationId
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: followUps,
+        });
+      }
+    );
+
+  getOverdueFollowUps =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const followUps =
+          await this.followUpService
+            .getOverdueFollowUps(
+              req.user.organizationId
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: followUps,
+        });
+      }
+    );
+
+  deleteFollowUp =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const result =
+          await this.followUpService
+            .deleteFollowUp(
+              req.user.organizationId,
+              req.params.id as string
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: result,
+        });
+      }
+    );
+
+  markCompleted =
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response
+      ) => {
+        const followUp =
+          await this.followUpService
+            .markCompleted(
+              req.user.organizationId,
+              req.params.id as string
+            );
+
+        return res.status(200).json({
+          success: true,
+          data: followUp,
+        });
+      }
+    );
 }

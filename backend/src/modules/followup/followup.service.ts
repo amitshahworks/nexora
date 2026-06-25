@@ -162,4 +162,153 @@ export class FollowUpService {
       },
     });
   }
+
+  async getAllFollowUps(
+    organizationId: string
+  ) {
+    return prisma.followUp.findMany({
+      where: {
+        organizationId,
+      },
+
+      include: {
+        lead: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+          },
+        },
+
+        user: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+
+      orderBy: {
+        dueDate: "asc",
+      },
+    });
+  }
+
+  async getTodayFollowUps(
+    organizationId: string
+  ) {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+
+    return prisma.followUp.findMany({
+      where: {
+        organizationId,
+        dueDate: {
+          gte: start,
+          lte: end,
+        },
+        status: FollowUpStatus.PENDING,
+      },
+
+      include: {
+        lead: true,
+        user: true,
+      },
+
+      orderBy: {
+        dueDate: "asc",
+      },
+    });
+  }
+
+  async getUpcomingFollowUps(
+    organizationId: string
+  ) {
+    return prisma.followUp.findMany({
+      where: {
+        organizationId,
+        dueDate: {
+          gt: new Date(),
+        },
+        status: FollowUpStatus.PENDING,
+      },
+
+      include: {
+        lead: true,
+        user: true,
+      },
+
+      orderBy: {
+        dueDate: "asc",
+      },
+    });
+  }
+
+  async getOverdueFollowUps(
+    organizationId: string
+  ) {
+    return prisma.followUp.findMany({
+      where: {
+        organizationId,
+        dueDate: {
+          lt: new Date(),
+        },
+        status: FollowUpStatus.PENDING,
+      },
+
+      include: {
+        lead: true,
+        user: true,
+      },
+
+      orderBy: {
+        dueDate: "asc",
+      },
+    });
+  }
+
+  async deleteFollowUp(
+    organizationId: string,
+    followUpId: string
+  ) {
+    const followUp =
+      await prisma.followUp.findFirst({
+        where: {
+          id: followUpId,
+          organizationId,
+        },
+      });
+
+    if (!followUp) {
+      throw new AppError(
+        "Follow up not found",
+        404
+      );
+    }
+
+    await prisma.followUp.delete({
+      where: {
+        id: followUpId,
+      },
+    });
+
+    return {
+      message:
+        "Follow up deleted successfully",
+    };
+  }
+
+  async markCompleted(
+    organizationId: string,
+    followUpId: string
+  ) {
+    return this.updateFollowUpStatus(
+      organizationId,
+      followUpId,
+      FollowUpStatus.COMPLETED
+    );
+  }
 }

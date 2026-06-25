@@ -163,7 +163,6 @@ export class LeadService {
     organizationId: string,
     leadId: string
     ) {
-
     const lead =
         await prisma.lead.findFirst({
         where: {
@@ -179,6 +178,55 @@ export class LeadService {
                 email: true,
             },
             },
+
+            LeadNotes: {
+            include: {
+                user: {
+                select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                },
+                },
+            },
+
+            orderBy: {
+                createdAt: "desc",
+            },
+            },
+
+            followUps: {
+            include: {
+                user: {
+                select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                },
+                },
+            },
+
+            orderBy: {
+                dueDate: "asc",
+            },
+            },
+
+            activities: {
+            include: {
+                user: {
+                select: {
+                    id: true,
+                    name: true,
+                },
+                },
+            },
+
+            orderBy: {
+                createdAt: "desc",
+            },
+            },
+
+            documents: true,
         },
         });
 

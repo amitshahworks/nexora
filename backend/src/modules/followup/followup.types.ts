@@ -9,3 +9,11 @@ export interface CreateFollowUpInput {
 export interface UpdateFollowUpStatusInput {
   status: FollowUpStatus;
 }
+
+export interface FollowUpFilters {
+  status?: FollowUpStatus;
+  leadId?: string;
+  userId?: string;
+  fromDate?: string;
+  toDate?: string;
+}

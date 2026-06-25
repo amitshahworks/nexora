@@ -32,6 +32,9 @@ import SettingsPage
 import ProtectedRoute
   from "@/components/common/ProtectedRoute";
 
+import LeadDetailsPage
+  from "@/features/leads/pages/LeadDetailsPage";
+
 export const router =
   createBrowserRouter([
     {
@@ -54,6 +57,11 @@ export const router =
       ),
 
       children: [
+        {
+          path: "leads/:id",
+          element: <LeadDetailsPage />,
+        },
+
         {
           index: true,
           element:
