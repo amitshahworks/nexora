@@ -47,7 +47,13 @@ export default function AddFollowupDialog({
     ) => {
       await mutation.mutateAsync({
         leadId,
-        data,
+        data: {
+          ...data,
+          dueDate:
+            new Date(
+              data.dueDate
+            ).toISOString(),
+        },
       });
 
       setOpen(false);

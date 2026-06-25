@@ -41,6 +41,12 @@ export default function FollowupForm({
         zodResolver(
           followupSchema
         ),
+
+      defaultValues: {
+        title: "",
+        notes: "",
+        dueDate: "",
+      },
     });
 
   return (
@@ -50,28 +56,60 @@ export default function FollowupForm({
       )}
       className="space-y-5"
     >
-      <Input
-        placeholder="Title"
-        {...form.register(
-          "title"
-        )}
-      />
+      <div>
+        <Input
+          placeholder="Title"
+          {...form.register(
+            "title"
+          )}
+        />
 
-      <Input
-        type="datetime-local"
-        {...form.register(
-          "dueDate"
+        {form.formState.errors
+          .title && (
+          <p className="text-sm text-red-500 mt-1">
+            {
+              form
+                .formState
+                .errors.title
+                ?.message
+            }
+          </p>
         )}
-      />
+      </div>
 
-      <Textarea
-        placeholder="Notes"
-        {...form.register(
-          "notes"
+      <div>
+        <Input
+          type="datetime-local"
+          {...form.register(
+            "dueDate"
+          )}
+        />
+
+        {form.formState.errors
+          .dueDate && (
+          <p className="text-sm text-red-500 mt-1">
+            {
+              form
+                .formState
+                .errors
+                .dueDate
+                ?.message
+            }
+          </p>
         )}
-      />
+      </div>
+
+      <div>
+        <Textarea
+          placeholder="Notes"
+          {...form.register(
+            "notes"
+          )}
+        />
+      </div>
 
       <Button
+        type="submit"
         className="w-full"
         disabled={loading}
       >

@@ -1,3 +1,6 @@
+import AddFollowupDialog from "@/features/followups/components/AddFollowupDialog";
+import AddLeadNoteDialog from "../components/AddLeadNoteDialog";
+
 import {
   useParams,
 } from "react-router-dom";
@@ -16,6 +19,7 @@ import type {
   LeadNote,
   LeadActivity,
 } from "../types/lead.types";
+import LeadStatusSelect from "../components/LeadStatusSelect";
 
 export default function LeadDetailsPage() {
   const { id } =
@@ -71,9 +75,13 @@ export default function LeadDetailsPage() {
             {lead.source}
           </div>
 
-          <div>
-            <strong>Status:</strong>{" "}
-            {lead.status}
+          <div className="space-y-2">
+            <strong>Status:</strong>
+
+            <LeadStatusSelect
+            leadId={lead.id}
+            status={lead.status}
+            />
           </div>
 
           <div>
@@ -99,9 +107,15 @@ export default function LeadDetailsPage() {
 
       <Card>
         <CardContent className="p-6">
-          <h2 className="font-bold mb-4">
-            Followups
-          </h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-bold">
+              Followups
+            </h2>
+
+            <AddFollowupDialog
+              leadId={lead.id}
+            />
+          </div>
 
           {lead.followUps
             ?.length === 0 ? (
@@ -115,16 +129,24 @@ export default function LeadDetailsPage() {
               ) => (
                 <div
                   key={f.id}
-                  className="border-b py-3"
+                  className="border rounded-lg p-4 mb-3"
                 >
                   <p className="font-medium">
                     {f.title}
                   </p>
 
                   <p className="text-sm text-muted-foreground">
+                    Due:
+                    {" "}
                     {new Date(
                       f.dueDate
                     ).toLocaleDateString()}
+                  </p>
+
+                  <p className="text-xs mt-2">
+                    Status:
+                    {" "}
+                    {f.status}
                   </p>
                 </div>
               )
@@ -135,20 +157,22 @@ export default function LeadDetailsPage() {
 
       <Card>
         <CardContent className="p-6">
-          <h2 className="font-bold mb-4">
-            Notes
-          </h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-bold">
+              Notes
+            </h2>
+
+            <AddLeadNoteDialog
+              leadId={lead.id}
+            />
+          </div>
 
           {lead.LeadNotes
             ?.length === 0 ? (
-            <p>
-              No notes.
-            </p>
+            <p>No notes.</p>
           ) : (
             lead.LeadNotes?.map(
-              (
-                note: LeadNote
-              ) => (
+              (note: LeadNote) => (
                 <div
                   key={note.id}
                   className="border-b py-3"

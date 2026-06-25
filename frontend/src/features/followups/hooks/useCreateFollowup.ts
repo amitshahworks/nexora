@@ -34,7 +34,7 @@ export function useCreateFollowup() {
         data
       ),
 
-    onSuccess: () => {
+    onSuccess: (_, variables) => {
       toast.success(
         "Followup created successfully"
       );
@@ -42,6 +42,13 @@ export function useCreateFollowup() {
       queryClient.invalidateQueries({
         queryKey: [
           "followups",
+        ],
+      });
+
+      queryClient.invalidateQueries({
+        queryKey: [
+          "lead",
+          variables.leadId,
         ],
       });
     },
