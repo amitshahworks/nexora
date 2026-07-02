@@ -19,6 +19,15 @@ export class NotificationService {
         },
       });
 
+      const unreadCount =
+        await prisma.notification.count({
+          where: {
+            organizationId,
+            userId,
+            isRead: false,
+          },
+        });
+
     const notifications =
       await prisma.notification.findMany({
         where: {
@@ -36,6 +45,8 @@ export class NotificationService {
 
     return {
       notifications,
+
+      unreadCount,
 
       pagination: {
         total,

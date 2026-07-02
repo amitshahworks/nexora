@@ -89,8 +89,16 @@ export const router =
 
         {
           path: "users",
-          element:
-            <UsersPage />,
+          element: (
+            <ProtectedRoute
+              roles={[
+                "SUPER_ADMIN",
+                "ADMIN",
+              ]}
+            >
+              <UsersPage />
+            </ProtectedRoute>
+          ),
         },
 
         {

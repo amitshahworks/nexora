@@ -115,10 +115,16 @@ export default function UserForm({
             Admin
             </SelectItem>
         )}
+        {
+            (currentUser?.role ===
+            "SUPER_ADMIN" ||
+            currentUser?.role ===
+            "ADMIN") && (
+                <SelectItem value="COUNSELOR">
+                    Counselor
+                </SelectItem>
+            )}
 
-        <SelectItem value="COUNSELOR">
-            Counselor
-        </SelectItem>
         </SelectContent>
       </Select>
 
