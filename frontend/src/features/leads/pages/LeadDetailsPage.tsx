@@ -1,11 +1,13 @@
 import AddFollowupDialog from "@/features/followups/components/AddFollowupDialog";
 import AddLeadNoteDialog from "../components/AddLeadNoteDialog";
+import LeadStageSelect from "../components/LeadStageSelect";
+import LeadAssignSelect from "../components/LeadAssignSelect";
 
 import {
   useParams,
 } from "react-router-dom";
 
-import {
+import { 
   Card,
   CardContent,
 } from "@/components/ui/card";
@@ -84,24 +86,33 @@ export default function LeadDetailsPage() {
             />
           </div>
 
-          <div>
-            <strong>Stage:</strong>{" "}
-            {lead.stage}
-          </div>
+          <div className="space-y-2">
+          <strong>Stage</strong>
+
+          <LeadStageSelect
+            leadId={lead.id}
+            stage={lead.stage}
+          />
+        </div>
 
           <div>
             <strong>Notes:</strong>{" "}
             {lead.notes}
           </div>
 
-          <div>
-            <strong>
-              Assigned To:
-            </strong>{" "}
-            {lead.assignedTo
-              ?.name ??
-              "Unassigned"}
-          </div>
+          <div className="space-y-2">
+          <strong>
+            Assigned Counselor
+          </strong>
+
+          <LeadAssignSelect
+            leadId={lead.id}
+            assignedToId={
+              lead.assignedTo?.id ??
+              null
+            }
+          />
+        </div>
         </CardContent>
       </Card>
 

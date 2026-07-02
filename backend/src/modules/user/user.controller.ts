@@ -37,6 +37,7 @@ export class UserController {
 
       const user =
         await this.userService.createUser(
+          req.user.role,
           req.user.organizationId,
           req.body
         );

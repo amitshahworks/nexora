@@ -8,6 +8,7 @@ import { UpdateUserRoleInput } from "./user.types";
 import { UpdateUserStatusInput } from "./user.types";
 
 import { GetUsersQuery } from "./user.types";
+import { Role } from "@prisma/client/wasm";
 
 export class UserService {
   
@@ -63,6 +64,7 @@ export class UserService {
           name: true,
           email: true,
           role: true,
+          isActive: true,
           createdAt: true,
         },
 
@@ -108,6 +110,7 @@ export class UserService {
 
     // Create a new user
     async createUser(
+      currentUserRole: Role,
       organizationId: string,
       data: CreateUserInput
     ) {
@@ -117,6 +120,29 @@ export class UserService {
         password,
         role,
       } = data;
+
+      // Permission checks
+      if (
+        currentUserRole ===
+        Role.COUNSELOR
+      ) {
+        throw new AppError(
+          "You are not allowed to create users",
+          403
+        );
+      }
+
+      if (
+        currentUserRole ===
+          Role.ADMIN &&
+        role !==
+          Role.COUNSELOR
+      ) {
+        throw new AppError(
+          "Admins can only create counselors",
+          403
+        );
+      }
 
       const existingUser =
         await prisma.user.findUnique({
@@ -133,7 +159,10 @@ export class UserService {
       }
 
       const hashedPassword =
-        await bcrypt.hash(password, 10);
+        await bcrypt.hash(
+          password,
+          10
+        );
 
       const user =
         await prisma.user.create({
@@ -141,7 +170,8 @@ export class UserService {
             organizationId,
             name,
             email,
-            password: hashedPassword,
+            password:
+              hashedPassword,
             role,
           },
 
@@ -156,7 +186,6 @@ export class UserService {
 
       return user;
     }
-
     // Update user role
     async updateUserRole(
       currentUserId: string,
