@@ -1,6 +1,6 @@
 import cron from "node-cron";
 import { prisma } from "../config/prisma";
-import { NotificationType } from "@prisma/client";
+import { NotificationType, NotificationEntity } from "@prisma/client";
 
 export const startFollowupDueScheduler = () => {
   console.log("Followup Due scheduler started.");
@@ -41,6 +41,12 @@ export const startFollowupDueScheduler = () => {
 
             type:
               NotificationType.FOLLOWUP_DUE,
+
+            entityType:
+              NotificationEntity.FOLLOWUP,
+
+            entityId:
+              followUp.id,
           },
         });
 

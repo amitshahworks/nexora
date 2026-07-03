@@ -48,6 +48,14 @@ enum NotificationType {
   SYSTEM
 }
 
+enum NotificationEntity {
+  LEAD
+  FOLLOWUP
+  DOCUMENT
+  USER
+  DASHBOARD
+}
+
 enum LeadStage {
   NEW
   CONTACTED
@@ -128,7 +136,7 @@ model Lead {
   source String?
 
   status LeadStatus @default(NEW)
-  stage LeadStage @default(NEW)
+  stage  LeadStage  @default(NEW)
 
   notes String?
 
@@ -163,7 +171,7 @@ model LeadActivity {
 
   createdAt DateTime @default(now())
 
-  organization Organization @relation( fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id])
 
   lead Lead @relation(fields: [leadId], references: [id])
 
@@ -194,8 +202,8 @@ model FollowUp {
   id String @id @default(uuid())
 
   organizationId String
-  leadId String
-  userId String
+  leadId         String
+  userId         String
 
   title String
   notes String?
@@ -204,7 +212,7 @@ model FollowUp {
 
   status FollowUpStatus @default(PENDING)
 
-  notificationSent Boolean @default(false)
+  notificationSent    Boolean @default(false)
   overdueReminderSent Boolean @default(false)
 
   createdAt DateTime @default(now())
@@ -229,6 +237,9 @@ model Notification {
 
   type NotificationType
 
+  entityType NotificationEntity?
+  entityId   String?
+
   isRead Boolean @default(false)
 
   createdAt DateTime @default(now())
@@ -239,17 +250,17 @@ model Notification {
 }
 
 model LeadDocument {
-  id             String   @id @default(uuid())
+  id             String @id @default(uuid())
   organizationId String
   leadId         String
 
-  fileName       String
-  fileUrl        String
-  fileType       String
-  fileSize       Int
+  fileName String
+  fileUrl  String
+  fileType String
+  fileSize Int
 
-  createdAt      DateTime @default(now())
+  createdAt DateTime @default(now())
 
-  organization   Organization @relation(fields: [organizationId], references: [id])
-  lead           Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id])
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
 }

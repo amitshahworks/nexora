@@ -17,7 +17,9 @@ const userController =
 router.get(
   "/",
   authMiddleware,
-  authorize(Role.ADMIN),
+  authorize(
+    Role.SUPER_ADMIN,
+    Role.ADMIN),
   userController.getUsers
 );
 
@@ -30,7 +32,9 @@ router.get(
 router.post(
   "/",
   authMiddleware,
-  authorize(Role.ADMIN),
+  authorize(
+    Role.SUPER_ADMIN,
+    Role.ADMIN),
   validate(createUserSchema),
   userController.createUser
 );
@@ -38,7 +42,9 @@ router.post(
 router.patch(
   "/:id/role",
   authMiddleware,
-  authorize(Role.ADMIN),
+  authorize(
+    Role.SUPER_ADMIN,
+    Role.ADMIN),
   validate(updateUserRoleSchema),
   userController.updateUserRole
 );
@@ -46,7 +52,9 @@ router.patch(
 router.patch(
   "/:id/status",
   authMiddleware,
-  authorize(Role.ADMIN),
+  authorize(
+    Role.SUPER_ADMIN,
+    Role.ADMIN),
   validate(updateUserStatusSchema),
   userController.updateUserStatus
 );

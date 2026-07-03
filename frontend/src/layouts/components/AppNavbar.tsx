@@ -7,7 +7,8 @@ Menu,
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/store/auth.store";
-import { Link } from "react-router-dom";
+import { DropdownMenu, DropdownMenuTrigger, } from "@/components/ui/dropdown-menu";
+import NotificationDropdown from "@/features/notifications/components/NotificationDropdown";
 import { useNotifications } from "@/features/notifications/hooks/useNotifications";
 
 export default function AppNavbar() {
@@ -42,37 +43,40 @@ return ( <header className="h-16 border-b bg-background flex items-center justif
   </div>
 
   <div className="flex items-center gap-5">
-    <Link
-      to="/notifications"
-      className="relative"
-    >
-      <Bell size={22} />
+        <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button className="relative">
+          <Bell size={22} />
 
-      {unreadCount > 0 && (
-        <span
-          className="
-          absolute
-          -top-2
-          -right-2
-          min-w-5
-          h-5
-          rounded-full
-          bg-red-500
-          text-white
-          text-[10px]
-          flex
-          items-center
-          justify-center
-          px-1
-          font-semibold
-        "
-        >
-          {unreadCount > 99
-            ? "99+"
-            : unreadCount}
-        </span>
-      )}
-    </Link>
+          {unreadCount > 0 && (
+            <span
+              className="
+              absolute
+              -top-2
+              -right-2
+              min-w-5
+              h-5
+              rounded-full
+              bg-red-500
+              text-white
+              text-[10px]
+              flex
+              items-center
+              justify-center
+              px-1
+              font-semibold
+            "
+            >
+              {unreadCount > 99
+                ? "99+"
+                : unreadCount}
+            </span>
+          )}
+        </button>
+      </DropdownMenuTrigger>
+
+  <NotificationDropdown />
+</DropdownMenu>
 
     <div className="flex items-center gap-3">
       <Avatar>

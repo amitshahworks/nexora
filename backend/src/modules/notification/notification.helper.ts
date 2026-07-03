@@ -1,5 +1,6 @@
 import {
   NotificationType,
+  NotificationEntity,
 } from "@prisma/client";
 
 import { prisma }
@@ -13,6 +14,9 @@ interface CreateNotificationInput {
   message: string;
 
   type: NotificationType;
+
+  entity?: NotificationEntity;
+  entityId?: string;
 }
 
 export const createNotification =
