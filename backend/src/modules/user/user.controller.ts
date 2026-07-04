@@ -11,6 +11,7 @@ export class UserController {
       const users =
       await this.userService.getUsers(
         req.user.organizationId,
+        req.user.role,
         req.query
       );
       return ApiResponse.success(res, users);
@@ -60,6 +61,7 @@ export class UserController {
       const user =
         await this.userService.updateUserRole(
           req.user.userId,
+          req.user.role,
           req.params.id as string,
           req.user.organizationId,
           req.body
@@ -82,6 +84,7 @@ export class UserController {
       const user =
         await this.userService.updateUserStatus(
           req.user.userId,
+          req.user.role,
           req.params.id as string,
           req.user.organizationId,
           req.body

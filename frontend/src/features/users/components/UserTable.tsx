@@ -2,6 +2,7 @@ import {
   Badge,
 } from "@/components/ui/badge";
 
+import { useAuthStore } from "@/store/auth.store";
 import {
   Table,
   TableBody,
@@ -20,7 +21,14 @@ import {
   useUsers,
 } from "../hooks/useUsers";
 
+
 export default function UserTable() {
+
+  const currentUser = useAuthStore((state) => state.user);
+
+  const isSuperAdmin =
+    currentUser?.role === "SUPER_ADMIN";
+
   const {
     data: users = [],
     isLoading,
@@ -71,6 +79,12 @@ export default function UserTable() {
                 Email
               </TableHead>
 
+              {isSuperAdmin && (
+                <TableHead>
+                  Organization
+                </TableHead>
+              )}
+
               <TableHead>
                 Role
               </TableHead>
@@ -100,10 +114,18 @@ export default function UserTable() {
                   {user.email}
                 </TableCell>
 
+                {isSuperAdmin && (
+                  <TableCell>
+                    {user.organization?.name ?? "-"}
+                  </TableCell>
+                )}
+
                 <TableCell>
                   <Badge
                     variant={
-                      user.role === "ADMIN"
+                      user.role === "SUPER_ADMIN"
+                      ? "destructive"
+                      : user.role === "ADMIN"
                         ? "default"
                         : "secondary"
                     }

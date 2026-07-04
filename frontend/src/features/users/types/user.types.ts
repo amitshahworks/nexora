@@ -1,6 +1,8 @@
 export type UserRole =
+  | "SUPER_ADMIN"
   | "ADMIN"
-  | "COUNSELOR";
+  | "COUNSELOR"
+  | "VIEWER";
 
 export interface User {
   id: string;
@@ -14,6 +16,12 @@ export interface User {
   isActive: boolean;
 
   createdAt: string;
+
+  organization?: {
+    id: string;
+    name: string;
+    slug: string;
+  };
 }
 
 export interface UsersResponse {

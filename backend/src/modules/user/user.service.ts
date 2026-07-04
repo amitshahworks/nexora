@@ -8,11 +8,11 @@ import { UpdateUserRoleInput } from "./user.types";
 import { UpdateUserStatusInput } from "./user.types";
 
 import { GetUsersQuery } from "./user.types";
-import { Role } from "@prisma/client/wasm";
+import { Role } from "@prisma/client";
 
 export class UserService {
   
-  async getUsers(organizationId: string, query: GetUsersQuery) {
+  async getUsers(organizationId: string, currentUserRole: Role, query: GetUsersQuery) {
 
     const page = Number(query.page) || 1;
 
@@ -20,9 +20,17 @@ export class UserService {
 
     const skip = (page - 1) * limit;
 
-    const where: any = {
-          organizationId,
-        };
+    const where: any = {};
+
+    if (currentUserRole !== Role.SUPER_ADMIN ) {
+      where.organizationId = organizationId;
+    }
+
+    if (currentUserRole === Role.ADMIN) {
+      where.role = {
+        in: [Role.COUNSELOR, Role.VIEWER],
+      };
+    }
 
     if (query.search) {
       where.OR = [
@@ -42,7 +50,16 @@ export class UserService {
     }
 
     if (query.role) {
-      where.role = query.role;
+      if (currentUserRole === Role.ADMIN) {
+        if (
+          query.role === Role.COUNSELOR ||
+          query.role === Role.VIEWER
+        ) {
+          where.role = query.role;
+        }
+      } else {
+        where.role = query.role;
+      }
     }
 
     const total =
@@ -66,6 +83,14 @@ export class UserService {
           role: true,
           isActive: true,
           createdAt: true,
+
+          organization: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
         },
 
         orderBy: {
@@ -132,16 +157,16 @@ export class UserService {
         );
       }
 
-      if (
-        currentUserRole ===
-          Role.ADMIN &&
-        role !==
-          Role.COUNSELOR
-      ) {
-        throw new AppError(
-          "Admins can only create counselors",
-          403
-        );
+      if (currentUserRole === Role.ADMIN) {
+        if (
+          role === Role.ADMIN ||
+          role === Role.SUPER_ADMIN
+        ) {
+          throw new AppError(
+            "Admins cannot create Admin or Super Admin users",
+            403
+          );
+        }
       }
 
       const existingUser =
@@ -189,17 +214,26 @@ export class UserService {
     // Update user role
     async updateUserRole(
       currentUserId: string,
+      currentUserRole: Role,
       userId: string,
       organizationId: string,
       data: UpdateUserRoleInput
     ) {
-      const user =
-        await prisma.user.findFirst({
-          where: {
-            id: userId,
-            organizationId,
-          },
+      const where: any = {
+          id: userId,
+        };
+
+        if (currentUserRole !== Role.SUPER_ADMIN) {
+          where.organizationId = organizationId;
+        }
+
+        
+
+        const user = await prisma.user.findFirst({
+          where,
         });
+
+        
 
       if (!user) {
         throw new AppError(
@@ -208,10 +242,32 @@ export class UserService {
         );
       }
 
+      if (
+          currentUserRole === Role.ADMIN &&
+          (user.role === Role.ADMIN ||
+            user.role === Role.SUPER_ADMIN)
+        ) {
+          throw new AppError(
+            "You are not allowed to modify this user",
+            403
+          );
+        }
+
       if (user.id === currentUserId) {
         throw new AppError(
           "You cannot change your own role",
           400
+        );
+      }
+
+      if (
+        currentUserRole === Role.ADMIN &&
+        (data.role === Role.ADMIN ||
+          data.role === Role.SUPER_ADMIN)
+      ) {
+        throw new AppError(
+          "Admins cannot assign Admin or Super Admin roles",
+          403
         );
       }
 
@@ -240,23 +296,39 @@ export class UserService {
     // Update user status
     async updateUserStatus(
       currentUserId: string,
+      currentUserRole: Role,
       userId: string,
       organizationId: string,
       data: UpdateUserStatusInput
     ) {
 
-      const user =
-        await prisma.user.findFirst({
-          where: {
-            id: userId,
-            organizationId,
-          },
-        });
+      const where: any = {
+        id: userId,
+      };
+
+      if (currentUserRole !== Role.SUPER_ADMIN) {
+        where.organizationId = organizationId;
+      }
+
+      const user = await prisma.user.findFirst({
+        where,
+      });
 
       if (!user) {
         throw new AppError(
           "User not found",
           404
+        );
+      }
+
+      if (
+        currentUserRole === Role.ADMIN &&
+        (user.role === Role.ADMIN ||
+          user.role === Role.SUPER_ADMIN)
+      ) {
+        throw new AppError(
+          "You are not allowed to modify this user",
+          403
         );
       }
 
