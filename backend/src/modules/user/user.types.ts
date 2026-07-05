@@ -16,8 +16,8 @@ export interface UpdateUserStatusInput {
 }
 
 export interface GetUsersQuery {
-    page?: number;
-    limit?: number;
+    page?: string;
+    limit?: string;
     search?: string;
     role?: Role;
 }

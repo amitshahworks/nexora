@@ -10,7 +10,7 @@ import {
 import { Role } from "@prisma/client";
 export interface JwtPayload {
   userId: string;
-  organizationId: string;
+  organizationId: string | null;
   role: Role;
 }
 

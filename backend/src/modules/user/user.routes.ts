@@ -11,15 +11,18 @@ import { createUserSchema, updateUserRoleSchema, updateUserStatusSchema } from "
 
 const router = Router();
 
+const ADMIN_ROLES = [
+  Role.SUPER_ADMIN,
+  Role.ADMIN,
+];
+
 const userController =
   new UserController();
 
 router.get(
   "/",
   authMiddleware,
-  authorize(
-    Role.SUPER_ADMIN,
-    Role.ADMIN),
+  authorize(...ADMIN_ROLES),
   userController.getUsers
 );
 
@@ -32,9 +35,7 @@ router.get(
 router.post(
   "/",
   authMiddleware,
-  authorize(
-    Role.SUPER_ADMIN,
-    Role.ADMIN),
+  authorize(...ADMIN_ROLES),
   validate(createUserSchema),
   userController.createUser
 );
@@ -42,9 +43,7 @@ router.post(
 router.patch(
   "/:id/role",
   authMiddleware,
-  authorize(
-    Role.SUPER_ADMIN,
-    Role.ADMIN),
+  authorize(...ADMIN_ROLES),
   validate(updateUserRoleSchema),
   userController.updateUserRole
 );
@@ -52,9 +51,7 @@ router.patch(
 router.patch(
   "/:id/status",
   authMiddleware,
-  authorize(
-    Role.SUPER_ADMIN,
-    Role.ADMIN),
+  authorize(...ADMIN_ROLES),
   validate(updateUserStatusSchema),
   userController.updateUserStatus
 );

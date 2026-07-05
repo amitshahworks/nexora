@@ -11,6 +11,9 @@ export const startSummaryScheduler = () => {
         await prisma.user.findMany({
           where: {
             isActive: true,
+            organizationId: {
+              not: null,
+            },
           },
         });
 
@@ -30,10 +33,15 @@ export const startSummaryScheduler = () => {
             },
           });
 
+          if (pending === 0 && leads === 0) {
+            continue;
+          }
+          
+
         await prisma.notification.create({
           data: {
             organizationId:
-              user.organizationId,
+              user.organizationId!,
 
             userId: user.id,
 
