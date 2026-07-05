@@ -1,16 +1,30 @@
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
+
+import { BCRYPT_ROUNDS } from "../../config/security";
+
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  verifyRefreshToken,
+} from "../../utils/jwt";
 import { Plan, Role } from "@prisma/client";
 
 import { prisma } from "../../config/prisma";
 import { generateSlug } from "../../utils/slug";
 
-import { RegisterInput,LoginInput, } from "./auth.types";
+import {
+  LoginInput,
+  LoginResponse,
+  LogoutResponse,
+  RefreshTokenResponse,
+  RegisterInput,
+  RegisterResponse,
+} from "./auth.types";
 import { AppError } from "../../utils/app-error";
 
 export class AuthService {
 
-  async register(data: RegisterInput): Promise<any> {
+  async register(data: RegisterInput): Promise<RegisterResponse> {
     const {
       organizationName,
       name,
@@ -37,11 +51,13 @@ export class AuthService {
 
     //2. Generate slug
      const slug =
-        generateSlug(organizationName);
+        await this.generateUniqueOrganizationSlug(
+            organizationName
+        );
 
     //3. Hash password
     const hashedPassword =
-        await bcrypt.hash(password, 10);
+        await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     //4.Transaction Starts Here
     const result = await prisma.$transaction(
@@ -52,6 +68,7 @@ export class AuthService {
                     name: organizationName,
                     slug,
                     plan: Plan.FREE,
+                    isActive: true,
                     },
                 });
 
@@ -74,17 +91,13 @@ export class AuthService {
     );
 
     //5. JWT Token Generation
-    const accessToken = jwt.sign(
-        {
+    const accessToken =
+        generateAccessToken({
             userId: result.user.id,
-            organizationId: result.user.organizationId ?? null,
+            organizationId:
+            result.user.organizationId,
             role: result.user.role,
-        },
-        process.env.JWT_SECRET!,
-        {
-            expiresIn: "15m",
-        }
-    );
+        });
         return {
         accessToken,
 
@@ -103,7 +116,7 @@ export class AuthService {
         };
     }
 
-    async login(data: LoginInput) {
+    async login(data: LoginInput): Promise<LoginResponse> {
         const { email, password } = data;
 
         // 1. Find user
@@ -132,6 +145,16 @@ export class AuthService {
             );
         }
 
+        if (
+            user.role !== Role.SUPER_ADMIN &&
+            !user.organization?.isActive
+            ) {
+            throw new AppError(
+                "Organization is suspended",
+                403
+            );
+            }
+
         // 4. Check password
         const isPasswordValid =
             await bcrypt.compare(
@@ -147,28 +170,18 @@ export class AuthService {
         }
 
         // 5. Generate JWT
-        const accessToken = jwt.sign(
-            {
+        const accessToken =
+        generateAccessToken({
             userId: user.id,
-            organizationId: user.organizationId ?? null,
+            organizationId:
+            user.organizationId,
             role: user.role,
-            },
-            process.env.JWT_SECRET!,
-            {
-            expiresIn: "15m",
-            }
-        );
+        });
 
-        const refreshToken = jwt.sign(
-            {
-                userId: user.id,
-            },
-            process.env.JWT_REFRESH_SECRET!,
-            {
-                expiresIn: "7d",
-            }
-            
-        );
+        const refreshToken =
+        generateRefreshToken({
+            userId: user.id,
+        });
 
         // Store refresh token
         await prisma.user.update({
@@ -199,7 +212,7 @@ export class AuthService {
             };
         }
 
-    async refreshToken(refreshToken: string) {
+    async refreshToken(refreshToken: string): Promise<RefreshTokenResponse> {
 
     // 1. Refresh token provided?
     if (!refreshToken) {
@@ -207,17 +220,20 @@ export class AuthService {
     }
 
     // 2. Verify refresh token
-    const decoded = jwt.verify(
-        refreshToken,
-        process.env.JWT_REFRESH_SECRET!
-    ) as { userId: string };
+    const decoded =
+    verifyRefreshToken(
+        refreshToken
+    );
 
     // 3. Find user
     const user = await prisma.user.findUnique({
         where: {
-        id: decoded.userId,
+            id: decoded.userId,
         },
-    });
+        include: {
+            organization: true,
+        },
+        });
 
     if (!user) {
         throw new AppError("User not found", 404);
@@ -233,18 +249,21 @@ export class AuthService {
         throw new AppError("Account is disabled", 403);
     }
 
+    if (
+    user.role !== Role.SUPER_ADMIN &&
+    !user.organization?.isActive
+    ) {
+    throw new AppError("Organization is suspended", 403);
+    }
+
     // 6. Generate new access token
-    const accessToken = jwt.sign(
-        {
+    const accessToken =
+    generateAccessToken({
         userId: user.id,
-        organizationId: user.organizationId ?? null,
+        organizationId:
+        user.organizationId,
         role: user.role,
-        },
-        process.env.JWT_SECRET!,
-        {
-        expiresIn: "15m",
-        }
-    );
+    });
 
     // 7. Return access token
     return {
@@ -252,7 +271,7 @@ export class AuthService {
     };
     }
 
-    async logout(userId: string) {
+    async logout(userId: string): Promise<LogoutResponse> {
         await prisma.user.update({
             where: {
             id: userId,
@@ -266,6 +285,35 @@ export class AuthService {
         return {
             message: "Logged out successfully",
         };
+    }
+
+    private async generateUniqueOrganizationSlug(
+    organizationName: string
+    ): Promise<string> {
+    const baseSlug = generateSlug(organizationName);
+
+    if (!baseSlug) {
+        throw new AppError(
+        "Organization name is invalid",
+        400
+        );
+    }
+
+    let slug = baseSlug;
+    let suffix = 2;
+
+    while (
+        await prisma.organization.findUnique({
+        where: {
+            slug,
+        },
+        })
+    ) {
+        slug = `${baseSlug}-${suffix}`;
+        suffix++;
+    }
+
+    return slug;
     }
 
    

@@ -1,7 +1,7 @@
 import express from "express";
 import path from "path";
 import { errorMiddleware } from "./middlewares/error.middleware";
-
+import organizationRoutes from "./modules/organization/organization.routes";
 import authRoutes from "./modules/auth/auth.routes";
 import userRoutes from "./modules/user/user.routes";
 
@@ -37,6 +37,7 @@ app.get("/health", (_req, res) => {
 app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 app.use("/api", documentRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/organizations", organizationRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/leads", LeadRoutes);
 app.use("/api/followups", followUpRoutes);

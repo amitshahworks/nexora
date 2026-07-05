@@ -18,6 +18,7 @@ import {
   UpdateUserRoleInput,
   UpdateUserStatusInput,
 } from "./user.types";
+import { BCRYPT_ROUNDS } from "../../config/security";
 
 export class UserService {
   /**
@@ -205,7 +206,7 @@ export class UserService {
       throw new AppError("Email already registered", 400);
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     const user = await prisma.user.create({
       data: {
