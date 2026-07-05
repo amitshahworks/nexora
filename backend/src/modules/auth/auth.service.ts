@@ -77,7 +77,7 @@ export class AuthService {
     const accessToken = jwt.sign(
         {
             userId: result.user.id,
-            organizationId: result.user.organizationId,
+            organizationId: result.user.organizationId ?? null,
             role: result.user.role,
         },
         process.env.JWT_SECRET!,
@@ -97,7 +97,7 @@ export class AuthService {
 
         organization: {
             id: result.organization.id,
-            name: result.organization.name,
+            name: result.organization.name ?? null,
             slug: result.organization.slug,
         },
         };
@@ -150,7 +150,7 @@ export class AuthService {
         const accessToken = jwt.sign(
             {
             userId: user.id,
-            organizationId: user.organizationId,
+            organizationId: user.organizationId ?? null,
             role: user.role,
             },
             process.env.JWT_SECRET!,
@@ -187,15 +187,16 @@ export class AuthService {
             refreshToken,
 
             user: {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            organizationName: user.organization.name,
-            organizationId: user.organization.id,
-            organizationSlug: user.organization.slug,
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role: user.role,
+
+                organizationName: user.organization?.name ?? null,
+                organizationId: user.organization?.id ?? null,
+                organizationSlug: user.organization?.slug ?? null,
             },
-        };
+            };
         }
 
     async refreshToken(refreshToken: string) {
@@ -236,7 +237,7 @@ export class AuthService {
     const accessToken = jwt.sign(
         {
         userId: user.id,
-        organizationId: user.organizationId,
+        organizationId: user.organizationId ?? null,
         role: user.role,
         },
         process.env.JWT_SECRET!,

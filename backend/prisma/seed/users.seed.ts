@@ -23,27 +23,26 @@ export async function seedUsers(
   // ------------------------
 
   const superAdmin =
-    await prisma.user.upsert({
-      where: {
-        email: "superadmin@nexora.com",
-      },
+  await prisma.user.upsert({
+    where: {
+      email: "superadmin@nexora.com",
+    },
 
-      update: {},
+    update: {
+      organizationId: null,
+      role: Role.SUPER_ADMIN,
+    },
 
-      create: {
-        organizationId:
-          organizations["nexora-demo"].id,
+    create: {
+      name: "Super Admin",
 
-        name: "Super Admin",
+      email: "superadmin@nexora.com",
 
-        email:
-          "superadmin@nexora.com",
+      password,
 
-        password,
-
-        role: Role.SUPER_ADMIN,
-      },
-    });
+      role: Role.SUPER_ADMIN,
+    },
+  });
 
   // helper
 
