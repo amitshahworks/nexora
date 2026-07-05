@@ -1,28 +1,43 @@
+/**
+ * Seeds organizations for the development environment.
+ *
+ * Organization names are converted into URL-friendly slugs using the same
+ * helper used by the production application. This keeps development data
+ * consistent with real registration behavior.
+ */
+
 import { PrismaClient } from "@prisma/client";
 
 import { ORGANIZATIONS } from "./constants";
+import { generateSlug } from "../../src/utils/slug";
+
+type SeedOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+};
 
 export async function seedOrganizations(
   prisma: PrismaClient
-) {
-  const result: any = {};
+): Promise<Record<string, SeedOrganization>> {
+  const result: Record<string, SeedOrganization> = {};
 
-  for (const org of ORGANIZATIONS) {
-    const organization =
-      await prisma.organization.upsert({
-        where: {
-          slug: org.slug,
-        },
+  for (const organization of ORGANIZATIONS) {
+    const slug = generateSlug(organization.name);
 
-        update: {},
-
-        create: {
-          name: org.name,
-          slug: org.slug,
+    const createdOrganization =
+      await prisma.organization.create({
+        data: {
+          name: organization.name,
+          slug,
         },
       });
 
-    result[org.slug] = organization;
+    result[slug] = {
+      id: createdOrganization.id,
+      name: createdOrganization.name,
+      slug: createdOrganization.slug,
+    };
   }
 
   return result;

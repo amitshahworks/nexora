@@ -1,96 +1,125 @@
+/**
+ * Seeds follow-up tasks for seeded CRM leads.
+ *
+ * Follow-ups are distributed across overdue, today, and upcoming dates so the
+ * dashboard and scheduler flows can be tested with realistic task states.
+ */
+
 import {
-  PrismaClient,
   FollowUpStatus,
+  PrismaClient,
 } from "@prisma/client";
 
-export async function seedFollowups(
-  prisma: PrismaClient,
-  organizations: any,
-  users: any,
-  leads: any
-) {
-  const createdFollowups: any = {
-    nexora: [],
-    abc: [],
-    xyz: [],
-  };
+type SeedOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+};
 
-  async function createFollowups(
-    organization: any,
-    bucket: any[],
-    leadList: any[]
-  ) {
-    for (const lead of leadList) {
-      const existing =
-        await prisma.followUp.findFirst({
-          where: {
-            leadId: lead.id,
-          },
-        });
+type SeedOrganizations = Record<string, SeedOrganization>;
 
-      if (existing) {
-        bucket.push(existing);
-        continue;
-      }
+type SeedLead = {
+  id: string;
+  assignedToId: string | null;
+};
 
-      const dueDate = new Date();
+type SeedLeadBucket = {
+  nexora: SeedLead[];
+  brightFuture: SeedLead[];
+  globalTech: SeedLead[];
+};
 
-      const random = Math.floor(Math.random() * 3);
+type SeedFollowupBucket = {
+  nexora: Awaited<ReturnType<PrismaClient["followUp"]["create"]>>[];
+  brightFuture: Awaited<ReturnType<PrismaClient["followUp"]["create"]>>[];
+  globalTech: Awaited<ReturnType<PrismaClient["followUp"]["create"]>>[];
+};
 
-      if (random === 0) {
-        dueDate.setDate(dueDate.getDate() - 2);
-      } else if (random === 1) {
-        dueDate.setDate(dueDate.getDate());
-      } else {
-        dueDate.setDate(dueDate.getDate() + 2);
-      }
+/**
+ * Returns a due date spread across overdue, today, and upcoming follow-ups.
+ */
+function getSeedDueDate(index: number): Date {
+  const dueDate = new Date();
 
-      const followup =
-        await prisma.followUp.create({
-          data: {
-            organizationId:
-              organization.id,
-
-            leadId:
-              lead.id,
-
-            userId:
-              lead.assignedToId,
-
-            title:
-              "Admission Follow-up",
-
-            notes:
-              "Call student regarding admission process",
-
-            dueDate,
-
-            status:
-              FollowUpStatus.PENDING,
-          },
-        });
-
-      bucket.push(followup);
-    }
+  if (index % 3 === 0) {
+    dueDate.setDate(dueDate.getDate() - 2);
+  } else if (index % 3 === 1) {
+    dueDate.setHours(14, 0, 0, 0);
+  } else {
+    dueDate.setDate(dueDate.getDate() + 2);
   }
 
-  await createFollowups(
-    organizations["nexora-demo"],
-    createdFollowups.nexora,
+  return dueDate;
+}
+
+/**
+ * Creates follow-ups for leads that have an assigned counselor.
+ *
+ * The userId is taken from the lead assignment so follow-up ownership stays
+ * consistent with the CRM assignment model.
+ */
+async function createFollowups(
+  prisma: PrismaClient,
+  organization: SeedOrganization,
+  leadList: SeedLead[]
+) {
+  const followups = [];
+
+  for (const [index, lead] of leadList.entries()) {
+    if (!lead.assignedToId) {
+      continue;
+    }
+
+    const followup = await prisma.followUp.create({
+      data: {
+        organizationId: organization.id,
+        leadId: lead.id,
+        userId: lead.assignedToId,
+
+        title: "Admission Follow-up",
+        notes: "Call the student and confirm the next admission step.",
+        dueDate: getSeedDueDate(index),
+
+        status: FollowUpStatus.PENDING,
+      },
+    });
+
+    followups.push(followup);
+  }
+
+  return followups;
+}
+
+/**
+ * Seeds follow-ups across all demo organizations.
+ */
+export async function seedFollowups(
+  prisma: PrismaClient,
+  organizations: SeedOrganizations,
+  _users: unknown,
+  leads: SeedLeadBucket
+): Promise<SeedFollowupBucket> {
+  const nexoraFollowups = await createFollowups(
+    prisma,
+    organizations["nexora-university"],
     leads.nexora
   );
 
-  await createFollowups(
-    organizations["abc-institute"],
-    createdFollowups.abc,
-    leads.abc
+  const brightFutureFollowups = await createFollowups(
+    prisma,
+    organizations["bright-future-institute"],
+    leads.brightFuture
   );
 
-  await createFollowups(
-    organizations["xyz-academy"],
-    createdFollowups.xyz,
-    leads.xyz
+  const globalTechFollowups = await createFollowups(
+    prisma,
+    organizations["global-tech-academy"],
+    leads.globalTech
   );
 
-  return createdFollowups;
+  return {
+    nexora: nexoraFollowups,
+    brightFuture: brightFutureFollowups,
+    globalTech: globalTechFollowups,
+  };
 }

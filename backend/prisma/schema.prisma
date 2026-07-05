@@ -71,6 +71,8 @@ model Organization {
   name String
   slug String @unique
   plan Plan   @default(FREE)
+  
+  isActive Boolean @default(true)
 
   users User[]
 

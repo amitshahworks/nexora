@@ -1,3 +1,17 @@
+/**
+ * Database seed entry point.
+ *
+ * Seeds the application in dependency order so that related records
+ * can be created using previously seeded data.
+ *
+ * Order:
+ * 1. Organizations
+ * 2. Users
+ * 3. Leads
+ * 4. Follow-ups
+ * 5. Notifications
+ */
+
 import { PrismaClient } from "@prisma/client";
 
 import { seedOrganizations } from "./seed/organizations.seed";
@@ -8,32 +22,28 @@ import { seedNotifications } from "./seed/notifications.seed";
 
 const prisma = new PrismaClient();
 
-async function main() {
-  console.log("🌱 Seeding Nexora...");
+async function main(): Promise<void> {
+  console.log("🌱 Starting Nexora database seed...");
 
-  const organizations =
-    await seedOrganizations(prisma);
+  const organizations = await seedOrganizations(prisma);
 
-  const users =
-    await seedUsers(
-      prisma,
-      organizations
-    );
+  const users = await seedUsers(
+    prisma,
+    organizations
+  );
 
-  const leads =
-    await seedLeads(
-      prisma,
-      organizations,
-      users
-    );
+  const leads = await seedLeads(
+    prisma,
+    organizations,
+    users
+  );
 
-  const followups =
-    await seedFollowups(
-      prisma,
-      organizations,
-      users,
-      leads
-    );
+  const followups = await seedFollowups(
+    prisma,
+    organizations,
+    users,
+    leads
+  );
 
   await seedNotifications(
     prisma,
@@ -42,11 +52,15 @@ async function main() {
     followups
   );
 
-  console.log("✅ Database seeded.");
+  console.log("✅ Database seeding completed successfully.");
 }
 
 main()
-  .catch(console.error)
+  .catch((error) => {
+    console.error("❌ Database seeding failed.");
+    console.error(error);
+    process.exit(1);
+  })
   .finally(async () => {
     await prisma.$disconnect();
   });
