@@ -375,149 +375,180 @@ export class LeadService {
     return updatedLead;
   }
 
-  /**
-   * Deletes a lead from the organization.
-   *
-   * This currently performs a hard delete because the schema does not yet
-   * include soft-delete fields. A future audit-log module should capture this
-   * operation before enabling production deletion workflows.
-   */
-  async deleteLead(
+    /**
+     * Deletes a lead and its dependent CRM records.
+     *
+     * LeadActivity does not currently cascade on delete, so dependent records are
+     * removed explicitly inside a transaction before deleting the lead.
+     */
+    async deleteLead(
     organizationId: string,
     leadId: string
-  ) {
+    ) {
     const lead = await findLeadOrThrow(
-      organizationId,
-      leadId
+        organizationId,
+        leadId
     );
 
-    await prisma.lead.delete({
-      where: {
-        id: lead.id,
-      },
+    await prisma.$transaction(async (tx) => {
+        await tx.leadActivity.deleteMany({
+        where: {
+            organizationId,
+            leadId: lead.id,
+        },
+        });
+
+        await tx.leadNote.deleteMany({
+        where: {
+            organizationId,
+            leadId: lead.id,
+        },
+        });
+
+        await tx.followUp.deleteMany({
+        where: {
+            organizationId,
+            leadId: lead.id,
+        },
+        });
+
+        await tx.leadDocument.deleteMany({
+        where: {
+            organizationId,
+            leadId: lead.id,
+        },
+        });
+
+        await tx.lead.delete({
+        where: {
+            id: lead.id,
+        },
+        });
     });
 
     return {
-      message: "Lead deleted successfully",
+        message: "Lead deleted successfully",
     };
-  }
+    }
 
-  /**
-   * Assigns a lead to an active counselor in the same organization.
-   */
-  async assignLead(
+    /**
+     * Assigns a lead to an active counselor in the same organization.
+     */
+    async assignLead(
     organizationId: string,
     currentUserId: string,
     leadId: string,
     data: AssignLeadInput
-  ) {
+    ) {
     const counselor = await findCounselorOrThrow(
-      organizationId,
-      data.assignedToId
+        organizationId,
+        data.assignedToId
     );
 
     const lead = await findLeadOrThrow(
-      organizationId,
-      leadId
+        organizationId,
+        leadId
     );
 
     const updatedLead = await prisma.lead.update({
-      where: {
+        where: {
         id: lead.id,
-      },
+        },
 
-      data: {
+        data: {
         assignedToId: counselor.id,
-      },
+        },
 
-      include: {
+        include: {
         assignedTo: {
-          select: {
+            select: {
             id: true,
             name: true,
             email: true,
-          },
+            },
         },
-      },
+        },
     });
 
     await createLeadActivity({
-      organizationId,
-      leadId,
-      userId: currentUserId,
-      type: ActivityType.ASSIGNED,
-      message: `Lead assigned to ${counselor.name}`,
+        organizationId,
+        leadId,
+        userId: currentUserId,
+        type: ActivityType.ASSIGNED,
+        message: `Lead assigned to ${counselor.name}`,
     });
 
     await notifyLeadAssigned({
-      organizationId,
-      userId: counselor.id,
-      leadId,
-      leadName: lead.name,
-    });
-
-    return updatedLead;
-  }
-
-  /**
-   * Updates a lead's admission status.
-   */
-  async updateLeadStatus(
-    organizationId: string,
-    currentUserId: string,
-    currentUserRole: Role,
-    leadId: string,
-    data: UpdateLeadStatusInput
-  ) {
-    const lead = await this.getScopedLead(
-      organizationId,
-      currentUserId,
-      currentUserRole,
-      leadId
-    );
-
-    const oldStatus = lead.status;
-
-    const updatedLead = await prisma.lead.update({
-      where: {
-        id: lead.id,
-      },
-
-      data: {
-        status: data.status,
-      },
-
-      include: {
-        assignedTo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    });
-
-    await createLeadActivity({
-      organizationId,
-      leadId,
-      userId: currentUserId,
-      type: ActivityType.STATUS_CHANGED,
-      message: `Status changed from ${oldStatus} to ${data.status}`,
-    });
-
-    if (lead.assignedToId) {
-      await notifyLeadStatusChanged({
         organizationId,
-        userId: lead.assignedToId,
+        userId: counselor.id,
         leadId,
         leadName: lead.name,
-        status: data.status,
-      });
-    }
+    });
 
     return updatedLead;
-  }
+    }
+
+    /**
+     * Updates a lead's admission status.
+     */
+    async updateLeadStatus(
+        organizationId: string,
+        currentUserId: string,
+        currentUserRole: Role,
+        leadId: string,
+        data: UpdateLeadStatusInput
+    ) {
+        const lead = await this.getScopedLead(
+        organizationId,
+        currentUserId,
+        currentUserRole,
+        leadId
+        );
+
+        const oldStatus = lead.status;
+
+        const updatedLead = await prisma.lead.update({
+        where: {
+            id: lead.id,
+        },
+
+        data: {
+            status: data.status,
+        },
+
+        include: {
+            assignedTo: {
+            select: {
+                id: true,
+                name: true,
+                email: true,
+            },
+            },
+        },
+        });
+
+        
+
+        await createLeadActivity({
+        organizationId,
+        leadId,
+        userId: currentUserId,
+        type: ActivityType.STATUS_CHANGED,
+        message: `Status changed from ${oldStatus} to ${data.status}`,
+        });
+
+        if (lead.assignedToId) {
+        await notifyLeadStatusChanged({
+            organizationId,
+            userId: lead.assignedToId,
+            leadId,
+            leadName: lead.name,
+            status: data.status,
+        });
+        }
+
+        return updatedLead;
+    }
 
   /**
    * Updates a lead's pipeline stage.

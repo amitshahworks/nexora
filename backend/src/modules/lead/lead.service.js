@@ -271,18 +271,43 @@ class LeadService {
         return updatedLead;
     }
     /**
-     * Deletes a lead from the organization.
+     * Deletes a lead and its dependent CRM records.
      *
-     * This currently performs a hard delete because the schema does not yet
-     * include soft-delete fields. A future audit-log module should capture this
-     * operation before enabling production deletion workflows.
+     * LeadActivity does not currently cascade on delete, so dependent records are
+     * removed explicitly inside a transaction before deleting the lead.
      */
     async deleteLead(organizationId, leadId) {
         const lead = await (0, lead_helper_1.findLeadOrThrow)(organizationId, leadId);
-        await prisma_1.prisma.lead.delete({
-            where: {
-                id: lead.id,
-            },
+        await prisma_1.prisma.$transaction(async (tx) => {
+            await tx.leadActivity.deleteMany({
+                where: {
+                    organizationId,
+                    leadId: lead.id,
+                },
+            });
+            await tx.leadNote.deleteMany({
+                where: {
+                    organizationId,
+                    leadId: lead.id,
+                },
+            });
+            await tx.followUp.deleteMany({
+                where: {
+                    organizationId,
+                    leadId: lead.id,
+                },
+            });
+            await tx.leadDocument.deleteMany({
+                where: {
+                    organizationId,
+                    leadId: lead.id,
+                },
+            });
+            await tx.lead.delete({
+                where: {
+                    id: lead.id,
+                },
+            });
         });
         return {
             message: "Lead deleted successfully",
