@@ -1,16 +1,36 @@
 import {
+  useState,
+} from "react";
+
+import {
   Card,
   CardContent,
 } from "@/components/ui/card";
 
-import AddLeadDialog from "../components/AddLeadDialog";
-import LeadFilters from "../components/LeadFilters";
-import LeadTable from "../components/LeadTable";
+import AddLeadDialog
+  from "../components/AddLeadDialog";
+
+import LeadFilters
+  from "../components/LeadFilters";
+
+import LeadTable
+  from "../components/LeadTable";
 
 export default function LeadsPage() {
+  const [search, setSearch] =
+    useState("");
+
+  const [status, setStatus] =
+    useState("");
+
+  const [stage, setStage] =
+    useState("");
+
+  const [page, setPage] =
+    useState(1);
+
   return (
     <div className="space-y-6 p-6">
-      {/* Header */}
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">
@@ -25,13 +45,24 @@ export default function LeadsPage() {
         <AddLeadDialog />
       </div>
 
-      {/* Filters */}
-      <LeadFilters />
+      <LeadFilters
+        search={search}
+        setSearch={setSearch}
+        status={status}
+        setStatus={setStatus}
+        stage={stage}
+        setStage={setStage}
+      />
 
-      {/* Table */}
       <Card>
         <CardContent className="p-0">
-          <LeadTable />
+          <LeadTable
+            search={search}
+            status={status}
+            stage={stage}
+            page={page}
+            setPage={setPage}
+          />
         </CardContent>
       </Card>
     </div>

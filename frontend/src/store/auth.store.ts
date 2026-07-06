@@ -1,24 +1,36 @@
+/**
+ * Authentication state store.
+ *
+ * Persists the authenticated user and token pair so the application can keep
+ * users signed in across page refreshes. Access tokens are used for API
+ * authorization, while refresh tokens allow the API client to renew sessions.
+ */
+
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-interface User {
+export interface AuthUser {
   id: string;
   name: string;
   email: string;
   role: string;
-  organizationName?: string;
-  organizationId?: string;
-  organizationSlug?: string;
+  organizationName?: string | null;
+  organizationId?: string | null;
+  organizationSlug?: string | null;
 }
 
 interface AuthState {
-  token: string | null;
-  user: User | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  user: AuthUser | null;
 
   login: (
-    token: string,
-    user: User
+    accessToken: string,
+    refreshToken: string,
+    user: AuthUser
   ) => void;
+
+  setAccessToken: (accessToken: string) => void;
 
   logout: () => void;
 }
@@ -27,21 +39,30 @@ export const useAuthStore =
   create<AuthState>()(
     persist(
       (set) => ({
-        token: null,
+        accessToken: null,
+        refreshToken: null,
         user: null,
 
         login: (
-          token,
+          accessToken,
+          refreshToken,
           user
         ) =>
           set({
-            token,
+            accessToken,
+            refreshToken,
             user,
+          }),
+
+        setAccessToken: (accessToken) =>
+          set({
+            accessToken,
           }),
 
         logout: () =>
           set({
-            token: null,
+            accessToken: null,
+            refreshToken: null,
             user: null,
           }),
       }),

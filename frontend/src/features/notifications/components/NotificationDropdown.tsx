@@ -50,7 +50,7 @@ export default function NotificationDropdown() {
                     onRead={(id) =>
                         markRead.mutate(id)
                     }
-                    onClick={(notification) => {
+                    onClick={() => {
                         /**
                          * We'll improve this later.
                          * For now, every notification

@@ -4,7 +4,6 @@ import { useAuthStore } from "@/store/auth.store";
 
 interface Props {
   children: React.ReactNode;
-
   roles?: string[];
 }
 
@@ -12,12 +11,10 @@ export default function ProtectedRoute({
   children,
   roles,
 }: Props) {
-  const {
-    token,
-    user,
-  } = useAuthStore();
+  const { accessToken, user } =
+    useAuthStore();
 
-  if (!token) {
+  if (!accessToken || !user) {
     return (
       <Navigate
         to="/auth/login"
@@ -28,9 +25,7 @@ export default function ProtectedRoute({
 
   if (
     roles &&
-    !roles.includes(
-      user?.role ?? ""
-    )
+    !roles.includes(user.role)
   ) {
     return (
       <Navigate
