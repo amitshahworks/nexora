@@ -1,270 +1,235 @@
-import { Request, Response } from "express";
+/**
+ * Handles HTTP requests for CRM lead operations.
+ *
+ * The controller keeps request handling thin. Tenant context, RBAC decisions,
+ * ownership checks, activity logging, and notifications are handled by the
+ * service layer and route middleware.
+ */
 
-import { asyncHandler } from "../../utils/async-handler";
+import { Request, Response } from "express";
+import csvParser from "csv-parser";
+import { Parser } from "json2csv";
+import { Readable } from "stream";
+
 import { ApiResponse } from "../../utils/api-response";
+import { AppError } from "../../utils/app-error";
+import { asyncHandler } from "../../utils/async-handler";
 
 import { LeadService } from "./lead.service";
-import { AppError } from "../../utils/app-error";
-import csv from "csv-parser";
-import { Readable } from "stream";
-import { Parser } from "json2csv";
 
 export class LeadController {
+  private leadService = new LeadService();
 
-  private leadService =
-    new LeadService();
-
-  createLead = asyncHandler(
-    async (
-      req: Request,
-      res: Response
-    ) => {
-
-      const lead =
-        await this.leadService.createLead(
-          req.user.organizationId,
-          req.body
-        );
-
-      return ApiResponse.success(
-        res,
-        lead,
-        201
-      );
+  /**
+   * Returns the authenticated user's organization context.
+   *
+   * Lead APIs are organization-scoped. Super Admin users should use platform
+   * APIs instead of CRM tenant endpoints.
+   */
+  private getOrganizationId(req: Request): string {
+    if (!req.user.organizationId) {
+      throw new AppError("Organization context is required", 403);
     }
-  );
 
-  getLeads = asyncHandler(
-    async (
-        req: Request,
-        res: Response
-    ) => {
+    return req.user.organizationId;
+  }
 
-        const result =
-        await this.leadService.getLeads(
-            req.user.organizationId,
-            req.query
-        );
+  createLead = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-        return res.status(200).json({
-        success: true,
-        data: result,
-        });
-    }
+    const lead = await this.leadService.createLead(
+      organizationId,
+      req.user.userId,
+      req.body
     );
 
-    getLeadById = asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
+    return ApiResponse.success(res, lead, 201);
+  });
 
-        const lead =
-          await this.leadService.getLeadById(
-            req.user.organizationId,
-            req.params.id as string
-          );
+  getLeads = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-        return res.status(200).json({
-          success: true,
-          data: lead,
-        });
-      }
+    const result = await this.leadService.getLeads(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.query
     );
 
-    assignLead = asyncHandler(
-    async (
-      req: Request,
-      res: Response
-    ) => {
+    return ApiResponse.success(res, result);
+  });
 
-      const lead =
-        await this.leadService.assignLead(
-          req.user.organizationId,
-          req.params.id as string,
-          req.body.assignedToId
-        );
+  getLeadById = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-      return res.status(200).json({
-        success: true,
-        data: lead,
-      });
+    const lead = await this.leadService.getLeadById(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.params.id as string
+    );
+
+    return ApiResponse.success(res, lead);
+  });
+
+  updateLead = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const lead = await this.leadService.updateLead(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.params.id as string,
+      req.body
+    );
+
+    return ApiResponse.success(res, lead);
+  });
+
+  deleteLead = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const result = await this.leadService.deleteLead(
+      organizationId,
+      req.params.id as string
+    );
+
+    return ApiResponse.success(res, result);
+  });
+
+  assignLead = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const lead = await this.leadService.assignLead(
+      organizationId,
+      req.user.userId,
+      req.params.id as string,
+      req.body
+    );
+
+    return ApiResponse.success(res, lead);
+  });
+
+  updateLeadStatus = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const lead = await this.leadService.updateLeadStatus(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.params.id as string,
+      req.body
+    );
+
+    return ApiResponse.success(res, lead);
+  });
+
+  updateLeadStage = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const lead = await this.leadService.updateLeadStage(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.params.id as string,
+      req.body
+    );
+
+    return ApiResponse.success(res, lead);
+  });
+
+  getLeadActivities = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const activities = await this.leadService.getLeadActivities(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.params.id as string
+    );
+
+    return ApiResponse.success(res, activities);
+  });
+
+  createLeadNote = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const note = await this.leadService.createLeadNote(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.params.id as string,
+      req.body.note
+    );
+
+    return ApiResponse.success(res, note, 201);
+  });
+
+  getLeadNotes = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const notes = await this.leadService.getLeadNotes(
+      organizationId,
+      req.user.userId,
+      req.user.role,
+      req.params.id as string
+    );
+
+    return ApiResponse.success(res, notes);
+  });
+
+  importLeads = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    if (!req.file) {
+      throw new AppError("CSV file is required", 400);
     }
-  );
 
-  updateLeadStatus = asyncHandler(
-    async (
-      req: Request,
-      res: Response
-    ) => {
+    const rows: Array<Record<string, string>> = [];
 
-      const lead =
-        await this.leadService.updateLeadStatus(
-          req.user.organizationId,
-          req.params.id as string,
-          req.body.status
-        );
+    const stream = Readable.from(req.file.buffer);
 
-      return res.status(200).json({
-        success: true,
-        data: lead,
-      });
-    }
-  );
+    await new Promise<void>((resolve, reject) => {
+      stream
+        .pipe(csvParser())
+        .on("data", (data) => {
+          rows.push(data);
+        })
+        .on("end", resolve)
+        .on("error", reject);
+    });
 
-  getLeadActivities = asyncHandler(
-    async (
-      req: Request,
-      res: Response
-    ) => {
+    const result = await this.leadService.importLeads(
+      organizationId,
+      rows
+    );
 
-      const activities =
-        await this.leadService.getLeadActivities(
-          req.user.organizationId,
-          req.params.id as string
-        );
+    return ApiResponse.success(res, result);
+  });
 
-      return res.status(200).json({
-        success: true,
-        data: activities,
-      });
-    }
-  );
+  exportLeads = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-  createLeadNote = asyncHandler(
-    async (
-      req: Request,
-      res: Response
-    ) => {
+    const leads = await this.leadService.exportLeads(
+      organizationId
+    );
 
-      const note =
-        await this.leadService.createLeadNote(
-          req.user.organizationId,
-          req.params.id as string,
-          req.user.userId,
-          req.body.note
-        );
+    const parser = new Parser();
+    const csv = parser.parse(leads);
 
-      return res.status(201).json({
-        success: true,
-        data: note,
-      });
-    }
-  );
+    res.header("Content-Type", "text/csv");
+    res.attachment("leads.csv");
 
-  getLeadNotes = asyncHandler(
-    async (
-      req: Request,
-      res: Response
-    ) => {
+    return res.send(csv);
+  });
 
-      const notes =
-        await this.leadService.getLeadNotes(
-          req.user.organizationId,
-          req.params.id as string
-        );
+  getPipeline = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-      return res.status(200).json({
-        success: true,
-        data: notes,
-      });
-    }
-  );
+    const pipeline = await this.leadService.getPipeline(
+      organizationId
+    );
 
-  importLeads = asyncHandler(
-    async (req, res) => {
-      if (!req.file) {
-        throw new AppError(
-          "CSV file is required",
-          400
-        );
-      }
-
-      const results: any[] = [];
-
-      const stream = Readable.from(
-        req.file.buffer
-      );
-
-      await new Promise<void>(
-        (resolve, reject) => {
-          stream
-            .pipe(csv())
-            .on("data", (data) => {
-              results.push(data);
-            })
-            .on("end", () => resolve())
-            .on("error", reject);
-        }
-      );
-
-      const response =
-        await this.leadService.importLeads(
-          req.user.organizationId,
-          results
-        );
-
-      return res.status(200).json({
-        success: true,
-        data: response,
-      });
-    }
-  );
-
-  exportLeads = asyncHandler(
-    async (req, res) => {
-      const leads =
-        await this.leadService.exportLeads(
-          req.user.organizationId
-        );
-
-      const parser =
-        new Parser();
-
-      const csv =
-        parser.parse(leads);
-
-      res.header(
-        "Content-Type",
-        "text/csv"
-      );
-
-      res.attachment(
-        "leads.csv"
-      );
-
-      return res.send(csv);
-    }
-  );
-
-  updateLeadStage = asyncHandler(
-    async (req, res) => {
-      const lead =
-        await this.leadService.updateLeadStage(
-          req.user.organizationId,
-          req.params.id as string,
-          req.body.stage
-        );
-
-      res.status(200).json({
-        success: true,
-        data: lead,
-      });
-    }
-  );
-
-  getPipeline = asyncHandler(
-    async (req, res) => {
-      const pipeline =
-        await this.leadService.getPipeline(
-          req.user.organizationId
-        );
-
-      res.json({
-        success: true,
-        data: pipeline,
-      });
-    }
-  );
-
+    return ApiResponse.success(res, pipeline);
+  });
 }

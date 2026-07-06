@@ -1,18 +1,37 @@
-import {
-  Request,
-  Response,
-} from "express";
+/**
+ * Handles notification endpoints for authenticated users.
+ *
+ * Notification APIs are organization-scoped and user-scoped. Users can only
+ * access their own notifications inside their organization.
+ */
 
-import { asyncHandler }
-  from "../../utils/async-handler";
+import { Request, Response } from "express";
 
-import { NotificationService }
-  from "./notification.service";
+import { ApiResponse } from "../../utils/api-response";
+import { AppError } from "../../utils/app-error";
+import { asyncHandler } from "../../utils/async-handler";
+
+import { NotificationService } from "./notification.service";
 
 export class NotificationController {
-
   private notificationService =
     new NotificationService();
+
+  /**
+   * Returns the authenticated user's organization context.
+   */
+  private getOrganizationId(
+    req: Request
+  ): string {
+    if (!req.user.organizationId) {
+      throw new AppError(
+        "Organization context is required",
+        403
+      );
+    }
+
+    return req.user.organizationId;
+  }
 
   getNotifications =
     asyncHandler(
@@ -20,6 +39,9 @@ export class NotificationController {
         req: Request,
         res: Response
       ) => {
+
+        const organizationId =
+          this.getOrganizationId(req);
 
         const page =
           Number(req.query.page) || 1;
@@ -30,16 +52,16 @@ export class NotificationController {
         const result =
           await this.notificationService
             .getNotifications(
-              req.user.organizationId,
+              organizationId,
               req.user.userId,
               page,
               limit
             );
 
-        return res.status(200).json({
-          success: true,
-          data: result,
-        });
+        return ApiResponse.success(
+          res,
+          result
+        );
       }
     );
 
@@ -50,18 +72,21 @@ export class NotificationController {
         res: Response
       ) => {
 
+        const organizationId =
+          this.getOrganizationId(req);
+
         const notification =
           await this.notificationService
             .markAsRead(
-              req.user.organizationId,
+              organizationId,
               req.user.userId,
               req.params.id as string
             );
 
-        return res.status(200).json({
-          success: true,
-          data: notification,
-        });
+        return ApiResponse.success(
+          res,
+          notification
+        );
       }
     );
 
@@ -72,17 +97,20 @@ export class NotificationController {
         res: Response
       ) => {
 
+        const organizationId =
+          this.getOrganizationId(req);
+
         const result =
           await this.notificationService
             .markAllAsRead(
-              req.user.organizationId,
+              organizationId,
               req.user.userId
             );
 
-        return res.status(200).json({
-          success: true,
-          data: result,
-        });
+        return ApiResponse.success(
+          res,
+          result
+        );
       }
     );
 }

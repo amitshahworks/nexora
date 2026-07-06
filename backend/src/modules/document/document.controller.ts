@@ -1,54 +1,66 @@
+/**
+ * Handles HTTP requests for lead document operations.
+ *
+ * Document APIs are organization-scoped because uploaded files belong to a
+ * tenant's CRM data. The controller validates organization context before
+ * delegating to the service layer.
+ */
+
 import { Request, Response } from "express";
+
+import { ApiResponse } from "../../utils/api-response";
+import { AppError } from "../../utils/app-error";
 import { asyncHandler } from "../../utils/async-handler";
 import { DocumentService } from "./document.service";
 
 export class DocumentController {
-  private documentService =
-    new DocumentService();
+  private documentService = new DocumentService();
 
-  uploadDocument = asyncHandler(
-    async (req: Request, res: Response) => {
-      const document =
-        await this.documentService.uploadDocument(
-          req.user.organizationId,
-          req.params.id as string,
-          req.file!
-        );
-
-      return res.status(201).json({
-        success: true,
-        data: document,
-      });
+  /**
+   * Returns the authenticated user's organization context.
+   *
+   * Super Admin users do not belong to an organization and should not access
+   * tenant document endpoints directly.
+   */
+  private getOrganizationId(req: Request): string {
+    if (!req.user.organizationId) {
+      throw new AppError("Organization context is required", 403);
     }
-  );
 
-  getLeadDocuments = asyncHandler(
-    async (req: Request, res: Response) => {
-      const documents =
-        await this.documentService.getLeadDocuments(
-          req.user.organizationId,
-          req.params.id as string
-        );
+    return req.user.organizationId;
+  }
 
-      return res.status(200).json({
-        success: true,
-        data: documents,
-      });
-    }
-  );
+  uploadDocument = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-  deleteDocument = asyncHandler(
-    async (req: Request, res: Response) => {
-      const result =
-        await this.documentService.deleteDocument(
-          req.user.organizationId,
-          req.params.documentId as string
-        );
+    const document = await this.documentService.uploadDocument(
+      organizationId,
+      req.params.id as string,
+      req.file!
+    );
 
-      return res.status(200).json({
-        success: true,
-        data: result,
-      });
-    }
-  );
+    return ApiResponse.success(res, document, 201);
+  });
+
+  getLeadDocuments = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const documents = await this.documentService.getLeadDocuments(
+      organizationId,
+      req.params.id as string
+    );
+
+    return ApiResponse.success(res, documents);
+  });
+
+  deleteDocument = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const result = await this.documentService.deleteDocument(
+      organizationId,
+      req.params.documentId as string
+    );
+
+    return ApiResponse.success(res, result);
+  });
 }

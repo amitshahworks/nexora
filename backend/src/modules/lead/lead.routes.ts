@@ -1,39 +1,76 @@
-import { FollowUpController } from "../followup/followup.controller";
-import { createFollowUpSchema,} from "../followup/followup.validation"
+/**
+ * Lead module routes.
+ *
+ * These routes expose organization-scoped CRM lead operations. Route middleware
+ * handles authentication, RBAC, file upload parsing, and request validation
+ * before requests reach the controller.
+ */
 
 import { Router } from "express";
 import { Role } from "@prisma/client";
+
+import { FollowUpController } from "../followup/followup.controller";
+import { createFollowUpSchema } from "../followup/followup.validation";
 
 import { LeadController } from "./lead.controller";
 
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
+import { upload } from "../../middlewares/upload.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 
-import { assignLeadSchema, createLeadSchema, updateLeadStatusSchema, updateLeadStageSchema, createLeadNoteSchema } from "./lead.validation";
-import { upload } from "../../middlewares/upload.middleware";
+import {
+  assignLeadSchema,
+  createLeadNoteSchema,
+  createLeadSchema,
+  updateLeadSchema,
+  updateLeadStageSchema,
+  updateLeadStatusSchema,
+} from "./lead.validation";
 
 const router = Router();
 
-const leadController =
-  new LeadController();
+const leadController = new LeadController();
+const followUpController = new FollowUpController();
 
-const followUpController =
-  new FollowUpController();
+/**
+ * Read access for organization CRM leads.
+ *
+ * Counselors are further restricted inside the service layer to only their
+ * assigned leads. Viewers are read-only.
+ */
+const LEAD_READ_ROLES = [
+  Role.ADMIN,
+  Role.COUNSELOR,
+  Role.VIEWER,
+];
+
+/**
+ * Write access for lead creation and updates.
+ */
+const LEAD_WRITE_ROLES = [
+  Role.ADMIN,
+  Role.COUNSELOR,
+];
+
+/**
+ * Bulk data operations are restricted to organization admins.
+ */
+const LEAD_ADMIN_ROLES = [
+  Role.ADMIN,
+];
 
 router.get(
   "/",
   authMiddleware,
+  authorize(...LEAD_READ_ROLES),
   leadController.getLeads
 );
 
 router.post(
   "/",
   authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
+  authorize(...LEAD_WRITE_ROLES),
   validate(createLeadSchema),
   leadController.createLead
 );
@@ -41,10 +78,7 @@ router.post(
 router.post(
   "/import",
   authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
+  authorize(...LEAD_ADMIN_ROLES),
   upload.single("file"),
   leadController.importLeads
 );
@@ -52,51 +86,64 @@ router.post(
 router.get(
   "/export",
   authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
+  authorize(...LEAD_ADMIN_ROLES),
   leadController.exportLeads
 );
 
 router.get(
   "/pipeline",
   authMiddleware,
+  authorize(...LEAD_READ_ROLES),
   leadController.getPipeline
 );
 
 router.get(
   "/:id/activities",
   authMiddleware,
+  authorize(...LEAD_READ_ROLES),
   leadController.getLeadActivities
 );
 
 router.get(
   "/:id/notes",
   authMiddleware,
+  authorize(...LEAD_READ_ROLES),
   leadController.getLeadNotes
 );
 
 router.get(
   "/:id/followups",
   authMiddleware,
-  followUpController
-    .getLeadFollowUps
+  authorize(...LEAD_READ_ROLES),
+  followUpController.getLeadFollowUps
 );
 
 router.get(
   "/:id",
   authMiddleware,
+  authorize(...LEAD_READ_ROLES),
   leadController.getLeadById
+);
+
+router.patch(
+  "/:id",
+  authMiddleware,
+  authorize(...LEAD_WRITE_ROLES),
+  validate(updateLeadSchema),
+  leadController.updateLead
+);
+
+router.delete(
+  "/:id",
+  authMiddleware,
+  authorize(Role.ADMIN),
+  leadController.deleteLead
 );
 
 router.post(
   "/:id/notes",
   authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
+  authorize(...LEAD_WRITE_ROLES),
   validate(createLeadNoteSchema),
   leadController.createLeadNote
 );
@@ -104,15 +151,9 @@ router.post(
 router.post(
   "/:id/followups",
   authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
-  validate(
-    createFollowUpSchema
-  ),
-  followUpController
-    .createFollowUp
+  authorize(...LEAD_WRITE_ROLES),
+  validate(createFollowUpSchema),
+  followUpController.createFollowUp
 );
 
 router.patch(
@@ -126,10 +167,7 @@ router.patch(
 router.patch(
   "/:id/status",
   authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
+  authorize(...LEAD_WRITE_ROLES),
   validate(updateLeadStatusSchema),
   leadController.updateLeadStatus
 );
@@ -137,16 +175,9 @@ router.patch(
 router.patch(
   "/:id/stage",
   authMiddleware,
-  authorize(
-    Role.ADMIN,
-    Role.COUNSELOR
-  ),
+  authorize(...LEAD_WRITE_ROLES),
   validate(updateLeadStageSchema),
   leadController.updateLeadStage
 );
-
-
-
-
 
 export default router;

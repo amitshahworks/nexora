@@ -1,200 +1,127 @@
-import {
-  Request,
-  Response,
-} from "express";
+/**
+ * Handles HTTP requests for CRM follow-up operations.
+ *
+ * Follow-ups are organization-scoped CRM tasks. The controller validates
+ * organization context before forwarding requests to the service layer.
+ */
 
+import { Request, Response } from "express";
 import { FollowUpStatus } from "@prisma/client";
 
-import { asyncHandler }
-  from "../../utils/async-handler";
-
-import { FollowUpService }
-  from "./followup.service";
+import { ApiResponse } from "../../utils/api-response";
+import { AppError } from "../../utils/app-error";
+import { asyncHandler } from "../../utils/async-handler";
+import { FollowUpService } from "./followup.service";
 
 export class FollowUpController {
+  private followUpService = new FollowUpService();
 
-  private followUpService =
-    new FollowUpService();
+  /**
+   * Returns the authenticated user's organization context.
+   */
+  private getOrganizationId(req: Request): string {
+    if (!req.user.organizationId) {
+      throw new AppError("Organization context is required", 403);
+    }
 
-  createFollowUp =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
+    return req.user.organizationId;
+  }
 
-        const followUp =
-          await this.followUpService
-            .createFollowUp(
-              req.user.organizationId,
-              req.params.id as string,
-              req.user.userId,
-              req.body
-            );
+  createFollowUp = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-        return res.status(201).json({
-          success: true,
-          data: followUp,
-        });
-      }
+    const followUp = await this.followUpService.createFollowUp(
+      organizationId,
+      req.params.id as string,
+      req.user.userId,
+      req.body
     );
 
-  getLeadFollowUps =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
+    return ApiResponse.success(res, followUp, 201);
+  });
 
-        const followUps =
-          await this.followUpService
-            .getLeadFollowUps(
-              req.user.organizationId,
-              req.params.id as string
-            );
+  getLeadFollowUps = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-        return res.status(200).json({
-          success: true,
-          data: followUps,
-        });
-      }
+    const followUps = await this.followUpService.getLeadFollowUps(
+      organizationId,
+      req.params.id as string
     );
 
-  updateFollowUpStatus =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
+    return ApiResponse.success(res, followUps);
+  });
 
-        const followUp =
-          await this.followUpService
-            .updateFollowUpStatus(
-              req.user.organizationId,
-              req.params.id as string,
-              req.body.status as FollowUpStatus
-            );
+  updateFollowUpStatus = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
 
-        return res.status(200).json({
-          success: true,
-          data: followUp,
-        });
-      }
+    const followUp = await this.followUpService.updateFollowUpStatus(
+      organizationId,
+      req.params.id as string,
+      req.body.status as FollowUpStatus
     );
 
-    getAllFollowUps =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
-        const followUps =
-          await this.followUpService
-            .getAllFollowUps(
-              req.user.organizationId
-            );
+    return ApiResponse.success(res, followUp);
+  });
 
-        return res.status(200).json({
-          success: true,
-          data: followUps,
-        });
-      }
+  getAllFollowUps = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const followUps = await this.followUpService.getAllFollowUps(
+      organizationId
     );
 
-  getTodayFollowUps =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
-        const followUps =
-          await this.followUpService
-            .getTodayFollowUps(
-              req.user.organizationId
-            );
+    return ApiResponse.success(res, followUps);
+  });
 
-        return res.status(200).json({
-          success: true,
-          data: followUps,
-        });
-      }
+  getTodayFollowUps = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const followUps = await this.followUpService.getTodayFollowUps(
+      organizationId
     );
 
-  getUpcomingFollowUps =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
-        const followUps =
-          await this.followUpService
-            .getUpcomingFollowUps(
-              req.user.organizationId
-            );
+    return ApiResponse.success(res, followUps);
+  });
 
-        return res.status(200).json({
-          success: true,
-          data: followUps,
-        });
-      }
+  getUpcomingFollowUps = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const followUps = await this.followUpService.getUpcomingFollowUps(
+      organizationId
     );
 
-  getOverdueFollowUps =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
-        const followUps =
-          await this.followUpService
-            .getOverdueFollowUps(
-              req.user.organizationId
-            );
+    return ApiResponse.success(res, followUps);
+  });
 
-        return res.status(200).json({
-          success: true,
-          data: followUps,
-        });
-      }
+  getOverdueFollowUps = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const followUps = await this.followUpService.getOverdueFollowUps(
+      organizationId
     );
 
-  deleteFollowUp =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
-        const result =
-          await this.followUpService
-            .deleteFollowUp(
-              req.user.organizationId,
-              req.params.id as string
-            );
+    return ApiResponse.success(res, followUps);
+  });
 
-        return res.status(200).json({
-          success: true,
-          data: result,
-        });
-      }
+  deleteFollowUp = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const result = await this.followUpService.deleteFollowUp(
+      organizationId,
+      req.params.id as string
     );
 
-  markCompleted =
-    asyncHandler(
-      async (
-        req: Request,
-        res: Response
-      ) => {
-        const followUp =
-          await this.followUpService
-            .markCompleted(
-              req.user.organizationId,
-              req.params.id as string
-            );
+    return ApiResponse.success(res, result);
+  });
 
-        return res.status(200).json({
-          success: true,
-          data: followUp,
-        });
-      }
+  markCompleted = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+
+    const followUp = await this.followUpService.markCompleted(
+      organizationId,
+      req.params.id as string
     );
+
+    return ApiResponse.success(res, followUp);
+  });
 }
