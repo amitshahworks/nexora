@@ -1,37 +1,65 @@
 import { api } from "@/services/api";
 
-interface GetLeadsParams {
+import type {
+  CreateLeadInput,
+  LeadDetails,
+  LeadsResponse,
+  LeadStage,
+  LeadStatus,
+  UpdateLeadInput,
+} from "../types/lead.types";
+
+export interface GetLeadsParams {
   page?: number;
   limit?: number;
   search?: string;
-  status?: string;
-  stage?: string;
+  status?: LeadStatus | "";
+  stage?: LeadStage | "";
 }
 
-export const getLeads = (
+export const getLeads = async (
   params?: GetLeadsParams
-) =>
-  api.get("/leads", {
-    params,
-  });
+): Promise<LeadsResponse> => {
+  const response = await api.get(
+    "/leads",
+    {
+      params,
+    }
+  );
 
-export const getLead = (
+  return response.data.data;
+};
+
+export const getLead = async (
   id: string
-) =>
-  api.get(`/leads/${id}`);
+): Promise<LeadDetails> => {
+  const response = await api.get(
+    `/leads/${id}`
+  );
+
+  return response.data.data;
+};
 
 export const createLead = (
-  data: unknown
+  data: CreateLeadInput
 ) =>
-  api.post("/leads", data);
+  api.post(
+    "/leads",
+    data
+  );
 
 export const updateLead = (
   id: string,
-  data: unknown
+  data: UpdateLeadInput
 ) =>
-  api.put(`/leads/${id}`, data);
+  api.patch(
+    `/leads/${id}`,
+    data
+  );
 
 export const deleteLead = (
   id: string
 ) =>
-  api.delete(`/leads/${id}`);
+  api.delete(
+    `/leads/${id}`
+  );

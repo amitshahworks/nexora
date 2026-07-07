@@ -16,15 +16,20 @@ import LeadFilters
 import LeadTable
   from "../components/LeadTable";
 
+import type {
+  LeadStage,
+  LeadStatus,
+} from "../types/lead.types";
+
 export default function LeadsPage() {
   const [search, setSearch] =
     useState("");
 
   const [status, setStatus] =
-    useState("");
+    useState<LeadStatus | "">("");
 
   const [stage, setStage] =
-    useState("");
+    useState<LeadStage | "">("");
 
   const [page, setPage] =
     useState(1);
@@ -52,6 +57,7 @@ export default function LeadsPage() {
         setStatus={setStatus}
         stage={stage}
         setStage={setStage}
+        setPage={setPage}
       />
 
       <Card>

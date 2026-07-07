@@ -20,18 +20,20 @@ import {
   Eye,
 } from "lucide-react";
 
-import type {
-  Lead,
-} from "../types/lead.types";
-
 import {
   useLeads,
 } from "../hooks/useLeads";
 
+import type {
+  Lead,
+  LeadStage,
+  LeadStatus,
+} from "../types/lead.types";
+
 interface Props {
   search: string;
-  status: string;
-  stage: string;
+  status: LeadStatus | "";
+  stage: LeadStage | "";
   page: number;
   setPage: React.Dispatch<
     React.SetStateAction<number>
