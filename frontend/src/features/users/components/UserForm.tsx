@@ -10,7 +10,7 @@ import {
   Button,
 } from "@/components/ui/button";
 
-import { useAuthStore } from "@/store/auth.store";
+
 
 import {
   Input,
@@ -55,12 +55,6 @@ export default function UserForm({
       
     });
 
-    const currentUser =
-    useAuthStore(
-        (state) => state.user
-    );
-
-
   return (
     <form
       onSubmit={form.handleSubmit(
@@ -99,8 +93,8 @@ export default function UserForm({
           form.setValue(
             "role",
             value as
-              | "ADMIN"
               | "COUNSELOR"
+              | "VIEWER"
           )
         }
       >
@@ -109,22 +103,13 @@ export default function UserForm({
         </SelectTrigger>
 
         <SelectContent>
-        {currentUser?.role ===
-            "SUPER_ADMIN" && (
-            <SelectItem value="ADMIN">
-            Admin
-            </SelectItem>
-        )}
-        {
-            (currentUser?.role ===
-            "SUPER_ADMIN" ||
-            currentUser?.role ===
-            "ADMIN") && (
-                <SelectItem value="COUNSELOR">
-                    Counselor
-                </SelectItem>
-            )}
+          <SelectItem value="COUNSELOR">
+            Counselor
+          </SelectItem>
 
+          <SelectItem value="VIEWER">
+            Viewer
+          </SelectItem>
         </SelectContent>
       </Select>
 

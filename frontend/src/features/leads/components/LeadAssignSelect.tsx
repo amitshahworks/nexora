@@ -16,7 +16,6 @@ import {
 
 interface Props {
   leadId: string;
-
   assignedToId?: string | null;
 }
 
@@ -24,40 +23,34 @@ export default function LeadAssignSelect({
   leadId,
   assignedToId,
 }: Props) {
-  const mutation =
-    useAssignLead();
+  const mutation = useAssignLead();
 
   const {
-    data: users = [],
+    data,
     isLoading,
-  } = useUsers();
+  } = useUsers({
+    role: "COUNSELOR",
+    limit: 100,
+  });
 
   const counselors =
-    users.filter(
+    data?.users.filter(
       (user) =>
-        user.role === "COUNSELOR" && user.isActive
-    );
+        user.role === "COUNSELOR" &&
+        user.isActive
+    ) ?? [];
 
   return (
     <Select
-      value={
-        assignedToId ??
-        "unassigned"
-      }
-      onValueChange={(
-        value
-      ) => {
-        if (
-          value ===
-          "unassigned"
-        ) {
+      value={assignedToId ?? "unassigned"}
+      onValueChange={(value) => {
+        if (value === "unassigned") {
           return;
         }
 
         mutation.mutate({
           leadId,
-          assignedToId:
-            value,
+          assignedToId: value,
         });
       }}
     >
@@ -76,24 +69,14 @@ export default function LeadAssignSelect({
           Unassigned
         </SelectItem>
 
-        {counselors.map(
-          (
-            counselor
-          ) => (
-            <SelectItem
-              key={
-                counselor.id
-              }
-              value={
-                counselor.id
-              }
-            >
-              {
-                counselor.name
-              }
-            </SelectItem>
-          )
-        )}
+        {counselors.map((counselor) => (
+          <SelectItem
+            key={counselor.id}
+            value={counselor.id}
+          >
+            {counselor.name}
+          </SelectItem>
+        ))}
       </SelectContent>
     </Select>
   );

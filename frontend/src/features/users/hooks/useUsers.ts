@@ -4,34 +4,19 @@ import {
 
 import {
   getUsers,
+  type GetUsersParams,
 } from "../api/getUsers";
 
-import type {
-  User,
-} from "../types/user.types";
-
-interface Props {
-  page?: number;
-  limit?: number;
-  search?: string;
-}
-
 export function useUsers(
-  params: Props = {}
+  params: GetUsersParams = {}
 ) {
-  return useQuery<User[]>({
+  return useQuery({
     queryKey: [
       "users",
-      params.page,
-      params.limit,
-      params.search,
+      params,
     ],
 
-    queryFn: async () => {
-      const res =
-        await getUsers(params);
-
-      return res.data.data.users;
-    },
+    queryFn: () =>
+      getUsers(params),
   });
 }

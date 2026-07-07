@@ -9,8 +9,8 @@ export const createUserSchema =
     password: z.string().min(6),
 
     role: z.enum([
-      "ADMIN",
       "COUNSELOR",
+      "VIEWER",
     ]),
   });
 
