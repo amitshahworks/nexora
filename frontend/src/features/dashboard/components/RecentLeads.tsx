@@ -1,14 +1,23 @@
 import { Card } from "@/components/ui/card";
 
-interface Lead {
-  _id?: string;
-  name: string;
-  course?: string;
-  status?: string;
+interface RecentActivity {
+  id: string;
+  message: string;
+  createdAt: string;
+
+  lead: {
+    id: string;
+    name: string;
+  };
+
+  user?: {
+    id: string;
+    name: string;
+  } | null;
 }
 
 interface Props {
-  leads: Lead[];
+  leads: RecentActivity[];
 }
 
 export default function RecentLeads({
@@ -17,32 +26,34 @@ export default function RecentLeads({
   return (
     <Card className="p-6">
       <h3 className="font-semibold mb-4">
-        Recent Leads
+        Recent Activities
       </h3>
 
       {leads.length === 0 ? (
         <p className="text-muted-foreground">
-          No recent leads
+          No recent activities
         </p>
       ) : (
         <div className="space-y-4">
-          {leads.map((lead) => (
+          {leads.map((activity) => (
             <div
-              key={lead._id || lead.name}
+              key={activity.id}
               className="flex justify-between border-b pb-3"
             >
               <div>
                 <p className="font-medium">
-                  {lead.name}
+                  {activity.lead.name}
                 </p>
 
                 <p className="text-sm text-muted-foreground">
-                  {lead.course}
+                  {activity.message}
                 </p>
               </div>
 
               <span className="text-xs text-muted-foreground">
-                {lead.status || "New"}
+                {new Date(
+                  activity.createdAt
+                ).toLocaleDateString()}
               </span>
             </div>
           ))}

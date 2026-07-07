@@ -71,7 +71,7 @@ export default function DashboardPage() {
         <StatCard
           title="Pending Followups"
           value={String(
-            data.pendingFollowups ?? 0
+            data.pendingFollowUps ?? 0
           )}
           icon={PhoneCall}
         />
