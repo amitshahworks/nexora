@@ -35,6 +35,9 @@ import ProtectedRoute
 import LeadDetailsPage
   from "@/features/leads/pages/LeadDetailsPage";
 
+import OrganizationsPage
+  from "@/features/organizations/pages/OrganizationsPage";
+
 export const router =
   createBrowserRouter([
     {
@@ -97,6 +100,19 @@ export const router =
               ]}
             >
               <UsersPage />
+            </ProtectedRoute>
+          ),
+        },
+
+        {
+          path: "organizations",
+          element: (
+            <ProtectedRoute
+              roles={[
+                "SUPER_ADMIN",
+              ]}
+            >
+              <OrganizationsPage />
             </ProtectedRoute>
           ),
         },

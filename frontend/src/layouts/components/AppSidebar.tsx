@@ -7,6 +7,7 @@ import {
   PhoneCall,
   GraduationCap,
   Users,
+  Building2,
 } from "lucide-react";
 
 import { Avatar } from "@/components/ui/avatar";
@@ -68,10 +69,13 @@ export default function AppSidebar() {
           label="Documents"
         />
 
-        {
-          user?.role == "ADMIN" ||
-          user?.role == "SUPER_ADMIN" ? (
-            <>
+        {user?.role === "SUPER_ADMIN" && (
+          <>
+            <SidebarItem
+              to="/organizations"
+              icon={Building2}
+              label="Organizations"
+            />
 
             <SidebarItem
               to="/users"
@@ -84,10 +88,24 @@ export default function AppSidebar() {
               icon={Settings}
               label="Settings"
             />
-            </>
-            
-          ) : null
-          }
+          </>
+        )}
+
+        {user?.role === "ADMIN" && (
+          <>
+            <SidebarItem
+              to="/users"
+              icon={UserCog}
+              label="Users"
+            />
+
+            <SidebarItem
+              to="/settings"
+              icon={Settings}
+              label="Settings"
+            />
+          </>
+        )}
       </nav>
       <div className="border-t p-4 flex items-center gap-3">
          <Avatar>
