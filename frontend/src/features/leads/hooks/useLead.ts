@@ -4,10 +4,10 @@ import {
 
 import {
   getLead,
-} from "../api/getLead";
+} from "../api/getLeads";
 
 export function useLead(
-  id: string
+  id?: string
 ) {
   return useQuery({
     queryKey: [
@@ -15,13 +15,9 @@ export function useLead(
       id,
     ],
 
-    queryFn: async () => {
-      const res =
-        await getLead(id);
+    queryFn: () =>
+      getLead(id as string),
 
-      return res.data.data;
-    },
-
-    enabled: !!id,
+    enabled: Boolean(id),
   });
 }

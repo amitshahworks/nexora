@@ -10,16 +10,21 @@ import {
   useUpdateLeadStatus,
 } from "../hooks/useUpdateLeadStatus";
 
+import type {
+  LeadStatus,
+} from "../types/lead.types";
+
 interface Props {
   leadId: string;
-  status: string;
+  status: LeadStatus;
 }
 
-const statuses = [
+const statuses: LeadStatus[] = [
   "NEW",
   "CONTACTED",
   "QUALIFIED",
   "ADMISSION_DONE",
+  "LOST",
 ];
 
 export default function LeadStatusSelect({
@@ -29,37 +34,34 @@ export default function LeadStatusSelect({
   const mutation =
     useUpdateLeadStatus();
 
-  const handleChange = (
-    value: string
-  ) => {
-    mutation.mutate({
-      leadId,
-      status: value,
-    });
-  };
-
   return (
     <Select
-      defaultValue={status}
-      onValueChange={
-        handleChange
+      value={status}
+      disabled={mutation.isPending}
+      onValueChange={(value) =>
+        mutation.mutate({
+          leadId,
+          status:
+            value as LeadStatus,
+        })
       }
     >
-      <SelectTrigger className="w-[220px]">
+      <SelectTrigger className="w-full">
         <SelectValue />
       </SelectTrigger>
 
       <SelectContent>
-        {statuses.map(
-          (item) => (
-            <SelectItem
-              key={item}
-              value={item}
-            >
-              {item}
-            </SelectItem>
-          )
-        )}
+        {statuses.map((item) => (
+          <SelectItem
+            key={item}
+            value={item}
+          >
+            {item.replaceAll(
+              "_",
+              " "
+            )}
+          </SelectItem>
+        ))}
       </SelectContent>
     </Select>
   );

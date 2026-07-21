@@ -10,19 +10,47 @@ import {
   useUpdateLeadStage,
 } from "../hooks/useUpdateLeadStage";
 
+import type {
+  LeadStage,
+} from "../types/lead.types";
+
 interface Props {
   leadId: string;
-  stage: string;
+  stage: LeadStage;
 }
 
-const stages = [
-  { value: "NEW", label: "New" },
-  { value: "CONTACTED", label: "Contacted" },
-  { value: "COUNSELLING", label: "Counselling" },
-  { value: "DOCUMENT_PENDING", label: "Document Pending" },
-  { value: "PAYMENT_PENDING", label: "Payment Pending" },
-  { value: "ADMISSION_DONE", label: "Admission Done" },
-  { value: "LOST", label: "Lost" },
+const stages: Array<{
+  value: LeadStage;
+  label: string;
+}> = [
+  {
+    value: "NEW",
+    label: "New",
+  },
+  {
+    value: "CONTACTED",
+    label: "Contacted",
+  },
+  {
+    value: "COUNSELLING",
+    label: "Counselling",
+  },
+  {
+    value: "DOCUMENT_PENDING",
+    label: "Document Pending",
+  },
+  {
+    value: "PAYMENT_PENDING",
+    label: "Payment Pending",
+  },
+  {
+    value: "ADMISSION_DONE",
+    label: "Admission Done",
+  },
+  {
+    value: "LOST",
+    label: "Lost",
+  },
 ];
 
 export default function LeadStageSelect({
@@ -35,14 +63,16 @@ export default function LeadStageSelect({
   return (
     <Select
       value={stage}
+      disabled={mutation.isPending}
       onValueChange={(value) =>
         mutation.mutate({
           leadId,
-          stage: value,
+          stage:
+            value as LeadStage,
         })
       }
     >
-      <SelectTrigger className="w-[240px]">
+      <SelectTrigger className="w-full">
         <SelectValue />
       </SelectTrigger>
 
