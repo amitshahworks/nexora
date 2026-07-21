@@ -30,6 +30,9 @@ import type {
   LeadStatus,
 } from "../types/lead.types";
 
+import EditLeadDialog from "./EditLeadDialog";
+import DeleteLeadDialog from "./DeleteLeadDialog";
+
 interface Props {
   search: string;
   status: LeadStatus | "";
@@ -173,11 +176,13 @@ export default function LeadTable({
                 </TableCell>
 
                 <TableCell>
+                <div className="flex items-center gap-2">
                   <Button
+                    type="button"
                     size="sm"
                     variant="outline"
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    onClick={(event) => {
+                      event.stopPropagation();
 
                       navigate(
                         `/leads/${lead.id}`
@@ -188,10 +193,19 @@ export default function LeadTable({
                       size={16}
                       className="mr-2"
                     />
-
                     View
                   </Button>
-                </TableCell>
+
+                  <EditLeadDialog
+                    lead={lead}
+                  />
+
+                  <DeleteLeadDialog
+                    leadId={lead.id}
+                    leadName={lead.name}
+                  />
+                </div>
+              </TableCell>
               </TableRow>
             )
           )}

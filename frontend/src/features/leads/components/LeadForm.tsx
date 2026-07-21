@@ -1,4 +1,8 @@
 import {
+  useEffect,
+} from "react";
+
+import {
   useForm,
 } from "react-hook-form";
 
@@ -18,23 +22,28 @@ import {
   Textarea,
 } from "@/components/ui/textarea";
 
-import type {
-  LeadFormData,
+import {
+  leadSchema,
+  type LeadFormData,
 } from "../schemas/lead.schema";
-
-import { leadSchema } from "../schemas/lead.schema";
 
 interface Props {
   onSubmit: (
     data: LeadFormData
   ) => void;
 
+  defaultValues?: Partial<LeadFormData>;
+
   loading?: boolean;
+
+  submitLabel?: string;
 }
 
 export default function LeadForm({
   onSubmit,
-  loading,
+  defaultValues,
+  loading = false,
+  submitLabel = "Create Lead",
 }: Props) {
   const form =
     useForm<LeadFormData>({
@@ -42,7 +51,46 @@ export default function LeadForm({
         zodResolver(
           leadSchema
         ),
+
+      defaultValues: {
+        name:
+          defaultValues?.name ?? "",
+
+        email:
+          defaultValues?.email ?? "",
+
+        phone:
+          defaultValues?.phone ?? "",
+
+        source:
+          defaultValues?.source ?? "",
+
+        notes:
+          defaultValues?.notes ?? "",
+      },
     });
+
+  useEffect(() => {
+    form.reset({
+      name:
+        defaultValues?.name ?? "",
+
+      email:
+        defaultValues?.email ?? "",
+
+      phone:
+        defaultValues?.phone ?? "",
+
+      source:
+        defaultValues?.source ?? "",
+
+      notes:
+        defaultValues?.notes ?? "",
+    });
+  }, [
+    defaultValues,
+    form,
+  ]);
 
   return (
     <form
@@ -51,58 +99,50 @@ export default function LeadForm({
       )}
       className="space-y-5"
     >
-      <div>
-        <Input
-          placeholder="Student Name"
-          {...form.register(
-            "name"
-          )}
-        />
-      </div>
+      <Input
+        placeholder="Student Name"
+        {...form.register(
+          "name"
+        )}
+      />
 
-      <div>
-        <Input
-          placeholder="Email"
-          {...form.register(
-            "email"
-          )}
-        />
-      </div>
+      <Input
+        type="email"
+        placeholder="Email"
+        {...form.register(
+          "email"
+        )}
+      />
 
-      <div>
-        <Input
-          placeholder="Phone"
-          {...form.register(
-            "phone"
-          )}
-        />
-      </div>
+      <Input
+        placeholder="Phone"
+        {...form.register(
+          "phone"
+        )}
+      />
 
-      <div>
-        <Input
-          placeholder="Lead Source"
-          {...form.register(
-            "source"
-          )}
-        />
-      </div>
+      <Input
+        placeholder="Lead Source"
+        {...form.register(
+          "source"
+        )}
+      />
 
-      <div>
-        <Textarea
-          placeholder="Notes"
-          {...form.register(
-            "notes"
-          )}
-        />
-      </div>
+      <Textarea
+        placeholder="Notes"
+        {...form.register(
+          "notes"
+        )}
+      />
 
       <Button
+        type="submit"
         className="w-full"
         disabled={loading}
       >
         {loading
-          ? "Creating..."
-          : "Create Lead"}
+          ? "Saving..."
+          : submitLabel}
       </Button>
     </form>
   );
