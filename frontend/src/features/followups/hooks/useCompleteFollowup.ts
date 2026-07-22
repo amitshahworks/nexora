@@ -1,25 +1,56 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+
 import { toast } from "sonner";
 
-import { completeFollowup } from "../api/getFollowups";
+import {
+  completeFollowup,
+} from "../api/getFollowups";
+
+interface CompleteFollowupInput {
+  followupId: string;
+  leadId?: string;
+}
 
 export function useCompleteFollowup() {
-  const queryClient = useQueryClient();
+  const queryClient =
+    useQueryClient();
 
   return useMutation({
-    mutationFn: completeFollowup,
+    mutationFn: ({
+      followupId,
+    }: CompleteFollowupInput) =>
+      completeFollowup(
+        followupId
+      ),
 
-    onSuccess: () => {
-      toast.success("Followup completed");
+    onSuccess: (
+      _response,
+      variables
+    ) => {
+      toast.success(
+        "Follow-up completed"
+      );
 
       queryClient.invalidateQueries({
         queryKey: ["followups"],
       });
+
+      if (variables.leadId) {
+        queryClient.invalidateQueries({
+          queryKey: [
+            "lead",
+            variables.leadId,
+          ],
+        });
+      }
     },
 
     onError: () => {
       toast.error(
-        "Failed to complete followup"
+        "Failed to complete follow-up"
       );
     },
   });

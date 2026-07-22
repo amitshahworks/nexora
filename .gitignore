@@ -2,3 +2,9 @@
 node_modules
 .env
 .vscode
+
+# Local uploaded files
+backend/uploads/
+
+# TypeScript build cache
+*.tsbuildinfo

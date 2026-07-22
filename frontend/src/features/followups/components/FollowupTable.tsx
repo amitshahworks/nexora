@@ -109,36 +109,45 @@ export default function FollowupTable({
                   {f.status}
                 </span>
 
-                {f.status !==
-                  "COMPLETED" && (
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    onClick={() =>
-                      completeMutation.mutate(
-                        f.id
-                      )
-                    }
-                  >
-                    <Check
-                      size={16}
-                    />
-                  </Button>
-                )}
-
+                {f.status !== "COMPLETED" && (
                 <Button
                   size="icon"
-                  variant="destructive"
+                  variant="outline"
+                  disabled={
+                    completeMutation.isPending ||
+                    deleteMutation.isPending
+                  }
                   onClick={() =>
-                    deleteMutation.mutate(
-                      f.id
-                    )
+                    completeMutation.mutate({
+                      followupId: f.id,
+                      leadId: f.lead.id,
+                    })
                   }
                 >
-                  <Trash2
+                  <Check
                     size={16}
                   />
                 </Button>
+              )}
+
+              <Button
+                size="icon"
+                variant="destructive"
+                disabled={
+                  completeMutation.isPending ||
+                  deleteMutation.isPending
+                }
+                onClick={() =>
+                  deleteMutation.mutate({
+                    followupId: f.id,
+                    leadId: f.lead.id,
+                  })
+                }
+              >
+                <Trash2
+                  size={16}
+                />
+              </Button>
               </div>
             </div>
           ))

@@ -40,6 +40,12 @@ import {
   useLead,
 } from "../hooks/useLead";
 
+import UploadDocumentDialog
+  from "@/features/documents/components/UploadDocumentDialog";
+
+import DocumentList
+  from "@/features/documents/components/DocumentList";
+
 export default function LeadDetailsPage() {
   const navigate =
     useNavigate();
@@ -292,6 +298,29 @@ export default function LeadDetailsPage() {
               )}
             </div>
           )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="p-6">
+          <div className="mb-4 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="font-semibold">
+                Documents
+              </h2>
+
+              <p className="text-sm text-muted-foreground">
+                Upload and manage files related to this lead.
+              </p>
+            </div>
+
+            <UploadDocumentDialog
+              leadId={lead.id}
+            />
+          </div>
+
+          <DocumentList
+            leadId={lead.id}
+          />
         </CardContent>
       </Card>
     </div>

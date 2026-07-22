@@ -21,8 +21,8 @@ export class DocumentService {
         404
       );
     }
-    console.log(file);
-    console.log("PATH", file.path);
+    
+    
     return prisma.leadDocument.create({
       data: {
         organizationId,

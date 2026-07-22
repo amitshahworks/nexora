@@ -1,20 +1,54 @@
 import { api } from "@/services/api";
 
-export const getFollowups = () =>
-  api.get("/followups");
+import type {
+  CreateFollowUpPayload,
+  FollowUp,
+  FollowUpStatus,
+} from "../types/followup.types";
 
-export const getTodayFollowups = () =>
-  api.get("/followups/today");
+export const getFollowups =
+  async (): Promise<FollowUp[]> => {
+    const response =
+      await api.get(
+        "/followups"
+      );
 
-export const getUpcomingFollowups = () =>
-  api.get("/followups/upcoming");
+    return response.data.data;
+  };
 
-export const getOverdueFollowups = () =>
-  api.get("/followups/overdue");
+export const getTodayFollowups =
+  async (): Promise<FollowUp[]> => {
+    const response =
+      await api.get(
+        "/followups/today"
+      );
+
+    return response.data.data;
+  };
+
+export const getUpcomingFollowups =
+  async (): Promise<FollowUp[]> => {
+    const response =
+      await api.get(
+        "/followups/upcoming"
+      );
+
+    return response.data.data;
+  };
+
+export const getOverdueFollowups =
+  async (): Promise<FollowUp[]> => {
+    const response =
+      await api.get(
+        "/followups/overdue"
+      );
+
+    return response.data.data;
+  };
 
 export const createFollowup = (
   leadId: string,
-  data: unknown
+  data: CreateFollowUpPayload
 ) =>
   api.post(
     `/leads/${leadId}/followups`,
@@ -23,7 +57,7 @@ export const createFollowup = (
 
 export const updateFollowupStatus = (
   id: string,
-  status: string
+  status: FollowUpStatus
 ) =>
   api.patch(
     `/followups/${id}/status`,
