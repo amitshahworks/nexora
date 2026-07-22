@@ -28,7 +28,7 @@ const PORT = process.env.PORT || 5000;
  * Each scheduler is wrapped separately so one failed scheduler startup does
  * not prevent the remaining schedulers from starting.
  */
-app.listen(PORT, () => {
+app.listen(Number(PORT), "0.0.0.0", () => {
   console.log(`🚀 Server running on port ${PORT}`);
 
   try {

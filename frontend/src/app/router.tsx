@@ -1,42 +1,106 @@
+/* eslint-disable react-refresh/only-export-components */
+
+import {
+  lazy,
+} from "react";
+
 import {
   createBrowserRouter,
 } from "react-router-dom";
 
-import DashboardLayout
-  from "@/layouts/DashboardLayout";
-
-import LoginPage
-  from "@/features/auth/pages/LoginPage";
-
-import DashboardPage
-  from "@/features/dashboard/pages/DashboardPage";
-
-import LeadsPage
-  from "@/features/leads/pages/LeadsPage";
-
-import FollowupsPage
-  from "@/features/followups/pages/FollowupsPage";
-
-import NotificationsPage
-  from "@/features/notifications/pages/NotificationsPage";
-
-import UsersPage
-  from "@/features/users/pages/UsersPage";
-
-import DocumentsPage
-  from "@/features/documents/pages/DocumentsPage";
-
-import SettingsPage
-  from "@/features/settings/pages/SettingsPage";
-
 import ProtectedRoute
   from "@/components/common/ProtectedRoute";
 
-import LeadDetailsPage
-  from "@/features/leads/pages/LeadDetailsPage";
+import RouteLoader
+  from "@/components/common/RouteLoader";
 
-import OrganizationsPage
-  from "@/features/organizations/pages/OrganizationsPage";
+const DashboardLayout =
+  lazy(
+    () =>
+      import(
+        "@/layouts/DashboardLayout"
+      )
+  );
+
+const LoginPage =
+  lazy(
+    () =>
+      import(
+        "@/features/auth/pages/LoginPage"
+      )
+  );
+
+const DashboardPage =
+  lazy(
+    () =>
+      import(
+        "@/features/dashboard/pages/DashboardPage"
+      )
+  );
+
+const LeadsPage =
+  lazy(
+    () =>
+      import(
+        "@/features/leads/pages/LeadsPage"
+      )
+  );
+
+const LeadDetailsPage =
+  lazy(
+    () =>
+      import(
+        "@/features/leads/pages/LeadDetailsPage"
+      )
+  );
+
+const FollowupsPage =
+  lazy(
+    () =>
+      import(
+        "@/features/followups/pages/FollowupsPage"
+      )
+  );
+
+const NotificationsPage =
+  lazy(
+    () =>
+      import(
+        "@/features/notifications/pages/NotificationsPage"
+      )
+  );
+
+const UsersPage =
+  lazy(
+    () =>
+      import(
+        "@/features/users/pages/UsersPage"
+      )
+  );
+
+const OrganizationsPage =
+  lazy(
+    () =>
+      import(
+        "@/features/organizations/pages/OrganizationsPage"
+      )
+  );
+
+const DocumentsPage =
+  lazy(
+    () =>
+      import(
+        "@/features/documents/pages/DocumentsPage"
+      )
+  );
+
+const SettingsPage =
+  lazy(
+    () =>
+      import(
+        "@/features/settings/pages/SettingsPage"
+      )
+  );
 
 export const router =
   createBrowserRouter([
@@ -45,90 +109,118 @@ export const router =
       children: [
         {
           path: "login",
-        element: <LoginPage />,
+          element: (
+            <RouteLoader>
+              <LoginPage />
+            </RouteLoader>
+          ),
         },
       ],
-      
     },
 
     {
       path: "/",
       element: (
-        <ProtectedRoute>
-      <DashboardLayout />
-      </ProtectedRoute>
+        <RouteLoader>
+          <ProtectedRoute>
+            <DashboardLayout />
+          </ProtectedRoute>
+        </RouteLoader>
       ),
 
       children: [
         {
-          path: "leads/:id",
-          element: <LeadDetailsPage />,
-        },
-
-        {
           index: true,
-          element:
-            <DashboardPage />,
+          element: (
+            <RouteLoader>
+              <DashboardPage />
+            </RouteLoader>
+          ),
         },
 
         {
           path: "leads",
-          element:
-            <LeadsPage />,
+          element: (
+            <RouteLoader>
+              <LeadsPage />
+            </RouteLoader>
+          ),
+        },
+
+        {
+          path: "leads/:id",
+          element: (
+            <RouteLoader>
+              <LeadDetailsPage />
+            </RouteLoader>
+          ),
         },
 
         {
           path: "followups",
-          element:
-            <FollowupsPage />,
+          element: (
+            <RouteLoader>
+              <FollowupsPage />
+            </RouteLoader>
+          ),
         },
 
         {
-          path:
-            "notifications",
-          element:
-            <NotificationsPage />,
+          path: "notifications",
+          element: (
+            <RouteLoader>
+              <NotificationsPage />
+            </RouteLoader>
+          ),
         },
 
         {
           path: "users",
           element: (
-            <ProtectedRoute
-              roles={[
-                "SUPER_ADMIN",
-                "ADMIN",
-              ]}
-            >
-              <UsersPage />
-            </ProtectedRoute>
+            <RouteLoader>
+              <ProtectedRoute
+                roles={[
+                  "SUPER_ADMIN",
+                  "ADMIN",
+                ]}
+              >
+                <UsersPage />
+              </ProtectedRoute>
+            </RouteLoader>
           ),
         },
 
         {
           path: "organizations",
           element: (
-            <ProtectedRoute
-              roles={[
-                "SUPER_ADMIN",
-              ]}
-            >
-              <OrganizationsPage />
-            </ProtectedRoute>
+            <RouteLoader>
+              <ProtectedRoute
+                roles={[
+                  "SUPER_ADMIN",
+                ]}
+              >
+                <OrganizationsPage />
+              </ProtectedRoute>
+            </RouteLoader>
           ),
         },
 
         {
-          path:
-            "documents",
-          element:
-            <DocumentsPage />,
+          path: "documents",
+          element: (
+            <RouteLoader>
+              <DocumentsPage />
+            </RouteLoader>
+          ),
         },
 
         {
-          path:
-            "settings",
-          element:
-            <SettingsPage />,
+          path: "settings",
+          element: (
+            <RouteLoader>
+              <SettingsPage />
+            </RouteLoader>
+          ),
         },
       ],
     },

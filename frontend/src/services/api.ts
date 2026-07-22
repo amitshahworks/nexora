@@ -14,8 +14,10 @@ import type {
 
 import { useAuthStore } from "@/store/auth.store";
 
-const API_BASE_URL = "http://localhost:8000/api";
-
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ??
+  "http://localhost:8000/api";
+  
 interface RetryRequestConfig
   extends InternalAxiosRequestConfig {
   _retry?: boolean;
