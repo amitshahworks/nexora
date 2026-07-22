@@ -1,11 +1,17 @@
 import {
   Button,
 } from "@/components/ui/button";
-import { useMarkAsRead,} from "../hooks/useMarkAsRead";
 
-import { useMarkAllAsRead } from "../hooks/useMarkAllAsRead";
+import NotificationItem
+  from "../components/NotificationItem";
 
-import NotificationItem from "../components/NotificationItem";
+import {
+  useMarkAllAsRead,
+} from "../hooks/useMarkAllAsRead";
+
+import {
+  useMarkAsRead,
+} from "../hooks/useMarkAsRead";
 
 import {
   useNotifications,
@@ -15,27 +21,30 @@ export default function NotificationsPage() {
   const {
     data,
     isLoading,
-  } =
-    useNotifications();
+    isError,
+  } = useNotifications();
 
-    console.log("Notifications:", data);
+  const markRead =
+    useMarkAsRead();
 
-    const markRead =
-      useMarkAsRead();
-
-    const markAll =
-      useMarkAllAsRead();
-    
+  const markAll =
+    useMarkAllAsRead();
 
   if (isLoading) {
     return (
       <div className="p-6">
-        Loading...
+        Loading notifications...
       </div>
     );
   }
 
-  
+  if (isError) {
+    return (
+      <div className="p-6 text-destructive">
+        Failed to load notifications.
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 p-6">
@@ -46,30 +55,33 @@ export default function NotificationsPage() {
           </h1>
 
           <p className="text-muted-foreground">
-            {
-              data?.unreadCount
-            }{" "}
-            unread notifications
+            {data?.unreadCount ?? 0} unread
+            notifications
           </p>
         </div>
 
         <Button
+          disabled={
+            markAll.isPending ||
+            (data?.unreadCount ?? 0) ===
+              0
+          }
           onClick={() =>
             markAll.mutate()
           }
         >
-          Mark All Read
+          {markAll.isPending
+            ? "Updating..."
+            : "Mark All Read"}
         </Button>
       </div>
 
       <div className="space-y-4">
-        {data
-          ?.notifications
-          .length ===
-        0 ? (
-          <p>
+        {data?.notifications
+          .length === 0 ? (
+          <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">
             No notifications.
-          </p>
+          </div>
         ) : (
           data?.notifications.map(
             (
@@ -82,7 +94,9 @@ export default function NotificationsPage() {
                 notification={
                   notification
                 }
-                onRead={(id) => markRead.mutate(id) }
+                onRead={(id) =>
+                  markRead.mutate(id)
+                }
               />
             )
           )
