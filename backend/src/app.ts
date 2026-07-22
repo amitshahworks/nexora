@@ -17,10 +17,38 @@ import cors from "cors";
 
 const app = express();
 
+const allowedOrigins = [
+  "http://localhost:5173",
+  process.env.FRONTEND_URL,
+].filter(Boolean) as string[];
+
 app.use(
   cors({
-    origin:
-      "http://localhost:5173",
+    origin: (
+      origin,
+      callback
+    ) => {
+      if (
+        !origin ||
+        allowedOrigins.includes(
+          origin
+        )
+      ) {
+        callback(
+          null,
+          true
+        );
+
+        return;
+      }
+
+      callback(
+        new Error(
+          "Not allowed by CORS"
+        )
+      );
+    },
+
     credentials: true,
   })
 );
