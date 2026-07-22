@@ -1,7 +1,14 @@
+import {
+  Eye,
+} from "lucide-react";
 
 import {
   useNavigate,
 } from "react-router-dom";
+
+import {
+  Button,
+} from "@/components/ui/button";
 
 import {
   Table,
@@ -12,13 +19,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-import {
-  Button,
-} from "@/components/ui/button";
+import DeleteLeadDialog
+  from "./DeleteLeadDialog";
 
-import {
-  Eye,
-} from "lucide-react";
+import EditLeadDialog
+  from "./EditLeadDialog";
 
 import {
   useLeads,
@@ -29,9 +34,6 @@ import type {
   LeadStage,
   LeadStatus,
 } from "../types/lead.types";
-
-import EditLeadDialog from "./EditLeadDialog";
-import DeleteLeadDialog from "./DeleteLeadDialog";
 
 interface Props {
   search: string;
@@ -73,7 +75,7 @@ export default function LeadTable({
 
   if (isLoading) {
     return (
-      <div className="p-6">
+      <div className="p-6 text-sm text-muted-foreground">
         Loading leads...
       </div>
     );
@@ -81,7 +83,7 @@ export default function LeadTable({
 
   if (error) {
     return (
-      <div className="p-6 text-red-500">
+      <div className="p-6 text-sm text-destructive">
         Failed to load leads.
       </div>
     );
@@ -89,7 +91,7 @@ export default function LeadTable({
 
   if (leads.length === 0) {
     return (
-      <div className="p-10 text-center text-muted-foreground">
+      <div className="p-8 text-center text-sm text-muted-foreground sm:p-10">
         No leads found.
       </div>
     );
@@ -97,138 +99,154 @@ export default function LeadTable({
 
   return (
     <>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>
-              Name
-            </TableHead>
+      <div className="w-full overflow-x-auto">
+        <Table className="min-w-[1050px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="whitespace-nowrap">
+                Name
+              </TableHead>
 
-            <TableHead>
-              Email
-            </TableHead>
+              <TableHead className="whitespace-nowrap">
+                Email
+              </TableHead>
 
-            <TableHead>
-              Phone
-            </TableHead>
+              <TableHead className="whitespace-nowrap">
+                Phone
+              </TableHead>
 
-            <TableHead>
-              Source
-            </TableHead>
+              <TableHead className="whitespace-nowrap">
+                Source
+              </TableHead>
 
-            <TableHead>
-              Counselor
-            </TableHead>
+              <TableHead className="whitespace-nowrap">
+                Counselor
+              </TableHead>
 
-            <TableHead>
-              Status
-            </TableHead>
+              <TableHead className="whitespace-nowrap">
+                Status
+              </TableHead>
 
-            <TableHead>
-              Stage
-            </TableHead>
+              <TableHead className="whitespace-nowrap">
+                Stage
+              </TableHead>
 
-            <TableHead>
-              Action
-            </TableHead>
-          </TableRow>
-        </TableHeader>
+              <TableHead className="whitespace-nowrap text-right">
+                Actions
+              </TableHead>
+            </TableRow>
+          </TableHeader>
 
-        <TableBody>
-          {leads.map(
-            (lead: Lead) => (
-              <TableRow
-                key={lead.id}
-                className="cursor-pointer"
-                onClick={() =>
-                  navigate(
-                    `/leads/${lead.id}`
-                  )
-                }
-              >
-                <TableCell className="font-medium">
-                  {lead.name}
-                </TableCell>
+          <TableBody>
+            {leads.map(
+              (lead: Lead) => (
+                <TableRow
+                  key={lead.id}
+                  className="cursor-pointer"
+                  onClick={() =>
+                    navigate(
+                      `/leads/${lead.id}`
+                    )
+                  }
+                >
+                  <TableCell className="max-w-48 truncate font-medium">
+                    {lead.name}
+                  </TableCell>
 
-                <TableCell>
-                  {lead.email}
-                </TableCell>
+                  <TableCell className="max-w-64 truncate">
+                    {lead.email}
+                  </TableCell>
 
-                <TableCell>
-                  {lead.phone}
-                </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {lead.phone}
+                  </TableCell>
 
-                <TableCell>
-                  {lead.source}
-                </TableCell>
+                  <TableCell className="max-w-40 truncate">
+                    {lead.source}
+                  </TableCell>
 
-                <TableCell>
-                  {lead.assignedTo?.name ??
-                    "Unassigned"}
-                </TableCell>
+                  <TableCell className="max-w-48 truncate">
+                    {lead.assignedTo?.name ??
+                      "Unassigned"}
+                  </TableCell>
 
-                <TableCell>
-                  {lead.status}
-                </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {lead.status}
+                  </TableCell>
 
-                <TableCell>
-                  {lead.stage}
-                </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {lead.stage}
+                  </TableCell>
 
-                <TableCell>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={(event) => {
-                      event.stopPropagation();
+                  <TableCell>
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={(event) => {
+                          event.stopPropagation();
 
-                      navigate(
-                        `/leads/${lead.id}`
-                      );
-                    }}
-                  >
-                    <Eye
-                      size={16}
-                      className="mr-2"
-                    />
-                    View
-                  </Button>
+                          navigate(
+                            `/leads/${lead.id}`
+                          );
+                        }}
+                      >
+                        <Eye
+                          size={16}
+                          className="mr-2"
+                        />
+                        View
+                      </Button>
 
-                  <EditLeadDialog
-                    lead={lead}
-                  />
+                      <div
+                        onClick={(event) =>
+                          event.stopPropagation()
+                        }
+                      >
+                        <EditLeadDialog
+                          lead={lead}
+                        />
+                      </div>
 
-                  <DeleteLeadDialog
-                    leadId={lead.id}
-                    leadName={lead.name}
-                  />
-                </div>
-              </TableCell>
-              </TableRow>
-            )
-          )}
-        </TableBody>
-      </Table>
+                      <div
+                        onClick={(event) =>
+                          event.stopPropagation()
+                        }
+                      >
+                        <DeleteLeadDialog
+                          leadId={lead.id}
+                          leadName={lead.name}
+                        />
+                      </div>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            )}
+          </TableBody>
+        </Table>
+      </div>
 
       {pagination && (
-        <div className="flex items-center justify-between border-t p-4">
+        <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-sm text-muted-foreground">
-            Showing page{" "}
-            {pagination.page} of{" "}
+            Page {pagination.page} of{" "}
             {pagination.totalPages}
           </div>
 
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex">
             <Button
+              type="button"
               variant="outline"
+              className="w-full sm:w-auto"
               disabled={
                 pagination.page <= 1
               }
               onClick={() =>
                 setPage(
-                  (p) => p - 1
+                  (currentPage) =>
+                    currentPage - 1
                 )
               }
             >
@@ -236,14 +254,17 @@ export default function LeadTable({
             </Button>
 
             <Button
+              type="button"
               variant="outline"
+              className="w-full sm:w-auto"
               disabled={
                 pagination.page >=
                 pagination.totalPages
               }
               onClick={() =>
                 setPage(
-                  (p) => p + 1
+                  (currentPage) =>
+                    currentPage + 1
                 )
               }
             >
