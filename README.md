@@ -310,9 +310,3 @@ https://github.com/amitshahworks
 
 LinkedIn:
 (Add your LinkedIn URL)
-
----
-
-# License
-
-MIT License
