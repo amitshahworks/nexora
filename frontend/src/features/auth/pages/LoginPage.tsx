@@ -1,4 +1,7 @@
-import { useState } from "react";
+import {
+  useState,
+} from "react";
+
 import {
   Eye,
   EyeOff,
@@ -14,34 +17,43 @@ import {
 } from "@hookform/resolvers/zod";
 
 import {
-  loginSchema,
-  type LoginFormData,
-} from "../schemas/login.schema";
-
-import {
-  useLogin,
-} from "../hooks/useLogin";
-
-import {
   Button,
 } from "@/components/ui/button";
+
+import {
+  Card,
+} from "@/components/ui/card";
 
 import {
   Input,
 } from "@/components/ui/input";
 
 import {
-  Card,
-} from "@/components/ui/card";
+  useLogin,
+} from "../hooks/useLogin";
+
+import {
+  loginSchema,
+  type LoginFormData,
+} from "../schemas/login.schema";
+
+const DEMO_EMAIL =
+  "demo@nexora.ai";
+
+const DEMO_PASSWORD =
+  "Demo@123";
 
 export default function LoginPage() {
-  const [showPassword,
-    setShowPassword] =
-    useState(false);
+  const [
+    showPassword,
+    setShowPassword,
+  ] = useState(false);
 
   const {
     register,
     handleSubmit,
+    setValue,
+    clearErrors,
     formState: {
       errors,
       isSubmitting,
@@ -51,19 +63,43 @@ export default function LoginPage() {
       zodResolver(
         loginSchema
       ),
-  });
 
-  console.log(errors);
+    defaultValues: {
+      email: "",
+      password: "",
+    },
+  });
 
   const {
     handleLogin,
   } = useLogin();
 
+  const useDemoAccount = () => {
+    setValue(
+      "email",
+      DEMO_EMAIL,
+      {
+        shouldValidate: true,
+        shouldDirty: true,
+      }
+    );
+
+    setValue(
+      "password",
+      DEMO_PASSWORD,
+      {
+        shouldValidate: true,
+        shouldDirty: true,
+      }
+    );
+
+    clearErrors();
+  };
+
   return (
-    <div className="min-h-screen grid lg:grid-cols-2">
-      {/* Left Section */}
-      <div className="hidden lg:flex flex-col justify-center items-center bg-gradient-to-br from-primary to-blue-700 text-white p-12">
-        <div className="mb-8 h-20 w-20 rounded-3xl bg-white/20 flex items-center justify-center">
+    <div className="grid min-h-screen lg:grid-cols-2">
+      <div className="hidden flex-col items-center justify-center bg-gradient-to-br from-primary to-blue-700 p-12 text-white lg:flex">
+        <div className="mb-8 flex h-20 w-20 items-center justify-center rounded-3xl bg-white/20">
           <GraduationCap className="h-10 w-10" />
         </div>
 
@@ -71,7 +107,7 @@ export default function LoginPage() {
           NEXORA
         </h1>
 
-        <p className="mt-4 text-lg text-center max-w-md opacity-90">
+        <p className="mt-4 max-w-md text-center text-lg opacity-90">
           AI Powered Admission CRM
           for Educational Institutes.
         </p>
@@ -85,15 +121,14 @@ export default function LoginPage() {
         </div>
       </div>
 
-      {/* Right Section */}
-      <div className="flex justify-center items-center p-6 bg-gradient-to-br from-background via-muted/20 to-primary/5">
-        <Card className="w-full max-w-md p-8 shadow-2xl border-0">
-          <div className="space-y-2 text-center mb-8">
-            <h2 className="text-3xl font-bold">
+      <div className="flex items-center justify-center bg-gradient-to-br from-background via-muted/20 to-primary/5 p-4 sm:p-6">
+        <Card className="w-full max-w-md border-0 p-5 shadow-2xl sm:p-8">
+          <div className="mb-8 space-y-2 text-center">
+            <h2 className="text-2xl font-bold sm:text-3xl">
               Welcome Back
             </h2>
 
-            <p className="text-muted-foreground">
+            <p className="text-sm text-muted-foreground sm:text-base">
               Sign in to your account
             </p>
           </div>
@@ -104,7 +139,6 @@ export default function LoginPage() {
             )}
             className="space-y-5"
           >
-            {/* Email */}
             <div>
               <label className="text-sm font-medium">
                 Email
@@ -117,10 +151,11 @@ export default function LoginPage() {
                 type="email"
                 placeholder="name@example.com"
                 className="mt-2"
+                autoComplete="email"
               />
 
               {errors.email && (
-                <p className="text-sm text-red-500 mt-1">
+                <p className="mt-1 text-sm text-destructive">
                   {
                     errors.email
                       .message
@@ -129,7 +164,6 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Password */}
             <div>
               <label className="text-sm font-medium">
                 Password
@@ -146,14 +180,22 @@ export default function LoginPage() {
                       : "password"
                   }
                   placeholder="••••••••"
+                  className="pr-10"
+                  autoComplete="current-password"
                 />
 
                 <button
                   type="button"
-                  className="absolute right-3 top-3 text-muted-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+                  aria-label={
+                    showPassword
+                      ? "Hide password"
+                      : "Show password"
+                  }
                   onClick={() =>
                     setShowPassword(
-                      !showPassword
+                      (current) =>
+                        !current
                     )
                   }
                 >
@@ -170,7 +212,7 @@ export default function LoginPage() {
               </div>
 
               {errors.password && (
-                <p className="text-sm text-red-500 mt-1">
+                <p className="mt-1 text-sm text-destructive">
                   {
                     errors.password
                       .message
@@ -179,10 +221,9 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Button */}
             <Button
               type="submit"
-              className="w-full h-11"
+              className="h-11 w-full"
               size="lg"
               disabled={
                 isSubmitting
@@ -194,7 +235,56 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <p className="text-center text-sm text-muted-foreground mt-6">
+          <div className="my-6 flex items-center gap-3">
+            <div className="h-px flex-1 bg-border" />
+
+            <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Demo Access
+            </span>
+
+            <div className="h-px flex-1 bg-border" />
+          </div>
+
+          <div className="rounded-xl border border-dashed bg-muted/30 p-4">
+            <div className="space-y-1">
+              <h3 className="font-semibold">
+                Try NEXORA instantly
+              </h3>
+
+              <p className="text-sm text-muted-foreground">
+                Use the read-only demo account to explore the application.
+              </p>
+            </div>
+
+            <div className="mt-4 space-y-2 rounded-lg bg-background p-3 text-sm">
+              <p className="break-all">
+                <span className="font-medium">
+                  Email:
+                </span>{" "}
+                {DEMO_EMAIL}
+              </p>
+
+              <p>
+                <span className="font-medium">
+                  Password:
+                </span>{" "}
+                {DEMO_PASSWORD}
+              </p>
+            </div>
+
+            <Button
+              type="button"
+              variant="secondary"
+              className="mt-4 w-full"
+              onClick={
+                useDemoAccount
+              }
+            >
+              Use Demo Account
+            </Button>
+          </div>
+
+          <p className="mt-6 text-center text-sm text-muted-foreground">
             © 2026 Nexora CRM
           </p>
         </Card>
