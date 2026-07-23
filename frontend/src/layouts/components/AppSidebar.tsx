@@ -11,15 +11,12 @@ import {
 } from "lucide-react";
 
 import {
-  Avatar,
-} from "@/components/ui/avatar";
-
-import {
   useAuthStore,
 } from "@/store/auth.store";
 
 import SidebarItem
   from "./SidebarItem";
+import UserDropdown from "./UserDropdown";
 
 interface Props {
   mobile?: boolean;
@@ -154,27 +151,8 @@ export default function AppSidebar({
         )}
       </nav>
 
-      <div className="flex items-center gap-3 border-t p-4">
-        <Avatar className="h-9 w-9 shrink-0">
-          <div className="flex h-full w-full items-center justify-center bg-primary text-sm font-semibold text-primary-foreground">
-            {user?.name
-              ?.charAt(0)
-              .toUpperCase() ||
-              "U"}
-          </div>
-        </Avatar>
-
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">
-            {user?.name ||
-              "User"}
-          </p>
-
-          <p className="truncate text-xs text-muted-foreground">
-            {user?.role ||
-              "User"}
-          </p>
-        </div>
+      <div className="border-t p-3">
+        <UserDropdown />
       </div>
     </aside>
   );

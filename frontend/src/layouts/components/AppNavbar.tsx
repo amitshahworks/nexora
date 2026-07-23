@@ -4,9 +4,7 @@ import {
   Search,
 } from "lucide-react";
 
-import {
-  Avatar,
-} from "@/components/ui/avatar";
+
 
 import {
   Button,
@@ -31,6 +29,9 @@ import {
 import {
   useAuthStore,
 } from "@/store/auth.store";
+
+import UserDropdown
+  from "@/layouts/components/UserDropdown";
 
 interface Props {
   onOpenSidebar: () => void;
@@ -112,27 +113,12 @@ export default function AppNavbar({
           <NotificationDropdown />
         </DropdownMenu>
 
-        <div className="flex items-center gap-3">
-          <Avatar className="h-9 w-9">
-            <div className="flex h-full w-full items-center justify-center bg-primary text-sm font-semibold text-primary-foreground">
-              {user?.name
-                ?.charAt(0)
-                .toUpperCase() ??
-                "U"}
-            </div>
-          </Avatar>
+        <div className="hidden md:block">
+          <UserDropdown />
+        </div>
 
-          <div className="hidden max-w-40 md:block">
-            <p className="truncate text-sm font-medium">
-              {user?.name ||
-                "User"}
-            </p>
-
-            <p className="truncate text-xs text-muted-foreground">
-              {user?.role ||
-                "User"}
-            </p>
-          </div>
+        <div className="md:hidden">
+          <UserDropdown />
         </div>
       </div>
     </header>
