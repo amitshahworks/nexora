@@ -1,60 +1,111 @@
+/**
+ * Main Express application configuration.
+ *
+ * Configures middleware, CORS, API routes, static assets,
+ * and global error handling.
+ */
+
 import express from "express";
 import path from "path";
+import cors from "cors";
+
 import { errorMiddleware } from "./middlewares/error.middleware";
-import organizationRoutes from "./modules/organization/organization.routes";
+
 import authRoutes from "./modules/auth/auth.routes";
+import organizationRoutes from "./modules/organization/organization.routes";
 import userRoutes from "./modules/user/user.routes";
-
-import  LeadRoutes  from "./modules/lead/lead.routes";
-
-import followUpRoutes from "./modules/followup/followup.routes"
+import LeadRoutes from "./modules/lead/lead.routes";
+import followUpRoutes from "./modules/followup/followup.routes";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
-
 import notificationRoutes from "./modules/notification/notification.routes";
 import documentRoutes from "./modules/document/document.routes";
 
-import cors from "cors";
-
 const app = express();
 
+/**
+ * Allowed frontend origins.
+ *
+ * Production frontend URL can be supplied through the FRONTEND_URL
+ * environment variable. The deployed Vercel URL is also included
+ * explicitly to avoid deployment issues.
+ */
 const allowedOrigins = [
   "http://localhost:5173",
+  "https://nexora-admission-crm.vercel.app",
   process.env.FRONTEND_URL,
-].filter(Boolean) as string[];
+].filter((origin): origin is string => Boolean(origin));
 
+console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+console.log("Allowed CORS Origins:");
+console.log(allowedOrigins);
+console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+/**
+ * Configure Cross-Origin Resource Sharing.
+ */
 app.use(
   cors({
-    origin: (
-      origin,
-      callback
-    ) => {
-      if (
-        !origin ||
-        allowedOrigins.includes(
-          origin
-        )
-      ) {
-        callback(
-          null,
-          true
-        );
-
-        return;
+    origin: (origin, callback) => {
+      /**
+       * Allow requests without an Origin header.
+       * Examples:
+       * - Postman
+       * - Render health checks
+       * - Server-to-server requests
+       */
+      if (!origin) {
+        return callback(null, true);
       }
 
-      callback(
-        new Error(
-          "Not allowed by CORS"
-        )
+      /**
+       * Allow requests from approved frontend origins.
+       */
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      console.error("Blocked CORS Origin:", origin);
+
+      return callback(
+        new Error(`Origin ${origin} is not allowed by CORS`)
       );
     },
 
     credentials: true,
+
+    methods: [
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS",
+    ],
+
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+    ],
   })
 );
 
+/**
+ * Parse JSON request bodies.
+ */
 app.use(express.json());
-app.use(express.urlencoded({extended: true}));
+
+/**
+ * Parse URL encoded request bodies.
+ */
+app.use(
+  express.urlencoded({
+    extended: true,
+  })
+);
+
+/**
+ * Health check endpoint.
+ */
 app.get("/health", (_req, res) => {
   res.status(200).json({
     success: true,
@@ -62,7 +113,17 @@ app.get("/health", (_req, res) => {
   });
 });
 
-app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
+/**
+ * Serve uploaded files.
+ */
+app.use(
+  "/uploads",
+  express.static(path.join(process.cwd(), "uploads"))
+);
+
+/**
+ * API Routes
+ */
 app.use("/api", documentRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/organizations", organizationRoutes);
@@ -71,6 +132,10 @@ app.use("/api/leads", LeadRoutes);
 app.use("/api/followups", followUpRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/notifications", notificationRoutes);
+
+/**
+ * Global error handler.
+ */
 app.use(errorMiddleware);
 
 export default app;
