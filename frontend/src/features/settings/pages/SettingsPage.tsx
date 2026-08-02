@@ -1,11 +1,21 @@
 import {
   Building2,
+  Database,
   LogOut,
   Moon,
+  Server,
   Shield,
   Sun,
   User,
 } from "lucide-react";
+
+import {
+  useNavigate,
+} from "react-router-dom";
+
+import {
+  Button,
+} from "@/components/ui/button";
 
 import {
   Card,
@@ -16,16 +26,8 @@ import {
 } from "@/components/ui/card";
 
 import {
-  Button,
-} from "@/components/ui/button";
-
-import {
   useAuthStore,
 } from "@/store/auth.store";
-
-import {
-  useNavigate,
-} from "react-router-dom";
 
 export default function SettingsPage() {
   const navigate =
@@ -41,6 +43,10 @@ export default function SettingsPage() {
       (state) => state.logout
     );
 
+  const isSuperAdmin =
+    user?.role ===
+    "SUPER_ADMIN";
+
   function handleLogout() {
     logout();
 
@@ -53,19 +59,28 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">
-          Settings
+        <p className="text-sm font-medium text-primary">
+          {isSuperAdmin
+            ? "Platform administration"
+            : "Workspace preferences"}
+        </p>
+
+        <h1 className="page-heading mt-1">
+          {isSuperAdmin
+            ? "Platform Settings"
+            : "Settings"}
         </h1>
 
-        <p className="text-muted-foreground">
-          Manage your account and application preferences.
+        <p className="page-description">
+          {isSuperAdmin
+            ? "Review your platform account, deployment information, and security controls."
+            : "Manage your account, organization context, and application preferences."}
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Profile */}
+      <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -74,82 +89,114 @@ export default function SettingsPage() {
             </CardTitle>
 
             <CardDescription>
-              Logged in account information.
+              Logged-in account information.
             </CardDescription>
           </CardHeader>
 
           <CardContent className="space-y-4">
-            <div>
-              <p className="text-sm text-muted-foreground">
-                Name
-              </p>
+            <SettingValue
+              label="Name"
+              value={
+                user?.name ??
+                "Not available"
+              }
+            />
 
-              <p className="font-medium">
-                {user?.name}
-              </p>
-            </div>
+            <SettingValue
+              label="Email"
+              value={
+                user?.email ??
+                "Not available"
+              }
+            />
 
-            <div>
-              <p className="text-sm text-muted-foreground">
-                Email
-              </p>
-
-              <p className="font-medium">
-                {user?.email}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-sm text-muted-foreground">
-                Role
-              </p>
-
-              <p className="font-medium">
-                {user?.role}
-              </p>
-            </div>
+            <SettingValue
+              label="Role"
+              value={
+                user?.role ??
+                "Not available"
+              }
+            />
           </CardContent>
         </Card>
 
-        {/* Organization */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Building2 size={18} />
-              Organization
-            </CardTitle>
+        {isSuperAdmin ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Server size={18} />
+                Platform
+              </CardTitle>
 
-            <CardDescription>
-              Current workspace information.
-            </CardDescription>
-          </CardHeader>
+              <CardDescription>
+                Current NEXORA environment information.
+              </CardDescription>
+            </CardHeader>
 
-          <CardContent className="space-y-4">
-            <div>
-              <p className="text-sm text-muted-foreground">
+            <CardContent className="space-y-4">
+              <SettingValue
+                label="Application"
+                value="NEXORA"
+              />
+
+              <SettingValue
+                label="Environment"
+                value="Production"
+              />
+
+              <SettingValue
+                label="Version"
+                value="v1.0.0"
+              />
+
+              <SettingValue
+                label="Scope"
+                value="Multi-tenant platform"
+              />
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Building2 size={18} />
                 Organization
-              </p>
+              </CardTitle>
 
-              <p className="font-medium">
-                {user?.organizationName ??
-                  "Platform"}
-              </p>
-            </div>
+              <CardDescription>
+                Current workspace information.
+              </CardDescription>
+            </CardHeader>
 
-            <div>
-              <p className="text-sm text-muted-foreground">
-                Organization ID
-              </p>
+            <CardContent className="space-y-4">
+              <SettingValue
+                label="Organization"
+                value={
+                  user?.organizationName ??
+                  "Not available"
+                }
+              />
 
-              <p className="break-all text-sm">
-                {user?.organizationId ??
-                  "-"}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+              <SettingValue
+                label="Workspace slug"
+                value={
+                  user?.organizationSlug ??
+                  "Not available"
+                }
+              />
 
-        {/* Theme */}
+              <SettingValue
+                label="Organization ID"
+                value={
+                  user?.organizationId ??
+                  "Not available"
+                }
+                breakValue
+              />
+            </CardContent>
+          </Card>
+        )}
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -158,37 +205,72 @@ export default function SettingsPage() {
             </CardTitle>
 
             <CardDescription>
-              Theme support coming soon.
+              Theme controls are planned for a future release.
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="flex gap-3">
-            <Button
-              variant="outline"
-              disabled
-            >
-              <Sun
-                size={16}
-                className="mr-2"
-              />
-              Light
-            </Button>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3 sm:flex">
+              <Button
+                type="button"
+                variant="outline"
+                disabled
+              >
+                <Sun size={16} />
+                Light
+              </Button>
 
-            <Button
-              variant="outline"
-              disabled
-            >
-              <Moon
-                size={16}
-                className="mr-2"
-              />
-              Dark
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled
+              >
+                <Moon size={16} />
+                Dark
+              </Button>
+            </div>
           </CardContent>
         </Card>
 
-        {/* Security */}
-        <Card>
+        {isSuperAdmin && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Database size={18} />
+                Infrastructure
+              </CardTitle>
+
+              <CardDescription>
+                Production services used by the platform.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              <SettingValue
+                label="Frontend"
+                value="Vercel"
+              />
+
+              <SettingValue
+                label="Backend"
+                value="Render"
+              />
+
+              <SettingValue
+                label="Database"
+                value="Neon PostgreSQL"
+              />
+            </CardContent>
+          </Card>
+        )}
+
+        <Card
+          className={
+            isSuperAdmin
+              ? "lg:col-span-2"
+              : undefined
+          }
+        >
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Shield size={18} />
@@ -196,27 +278,68 @@ export default function SettingsPage() {
             </CardTitle>
 
             <CardDescription>
-              Manage your current session.
+              End the current authenticated session.
             </CardDescription>
           </CardHeader>
 
           <CardContent>
-            <Button
-              variant="destructive"
-              onClick={
-                handleLogout
-              }
-            >
-              <LogOut
-                size={16}
-                className="mr-2"
-              />
+            <div className="flex flex-col gap-4 rounded-2xl border border-destructive/15 bg-destructive/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-medium">
+                  Logout from NEXORA
+                </p>
 
-              Logout
-            </Button>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  You will need to sign in again to access the dashboard.
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                variant="destructive"
+                className="w-full sm:w-auto"
+                onClick={
+                  handleLogout
+                }
+              >
+                <LogOut size={16} />
+                Logout
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
+    </div>
+  );
+}
+
+interface SettingValueProps {
+  label: string;
+  value: string;
+  breakValue?: boolean;
+}
+
+function SettingValue({
+  label,
+  value,
+  breakValue = false,
+}: SettingValueProps) {
+  return (
+    <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+
+      <p
+        className={[
+          "mt-1 font-medium",
+          breakValue
+            ? "break-all text-sm"
+            : "",
+        ].join(" ")}
+      >
+        {value}
+      </p>
     </div>
   );
 }

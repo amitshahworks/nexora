@@ -48,7 +48,7 @@ export default function AddLeadDialog() {
 
   return (
     <>
-      <Button
+      <Button className="w-full sm:w-auto"
         onClick={() =>
           setOpen(true)
         }

@@ -15,7 +15,9 @@ import {
 
 import SidebarItem
   from "./SidebarItem";
-import UserDropdown from "./UserDropdown";
+
+import UserDropdown
+  from "./UserDropdown";
 
 interface Props {
   mobile?: boolean;
@@ -31,121 +33,191 @@ export default function AppSidebar({
       (state) => state.user
     );
 
+  const isSuperAdmin =
+    user?.role ===
+    "SUPER_ADMIN";
+
+  const isAdmin =
+    user?.role ===
+    "ADMIN";
+
+  const isCounselor =
+    user?.role ===
+    "COUNSELOR";
+
+  const isViewer =
+    user?.role ===
+    "VIEWER";
+
+  const brandTitle =
+    isSuperAdmin
+      ? "NEXORA"
+      : user?.organizationName ||
+        "NEXORA";
+
+  const brandSubtitle =
+    isSuperAdmin
+      ? "Platform Console"
+      : "Admission CRM";
+
   return (
     <aside
       className={
         mobile
-          ? "flex h-full w-full flex-col bg-card"
-          : "hidden h-screen w-72 shrink-0 flex-col border-r bg-card lg:flex"
+          ? "flex h-full w-full flex-col bg-sidebar text-sidebar-foreground"
+          : "hidden h-screen w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex"
       }
     >
-      <div className="flex h-16 items-center gap-3 border-b px-5 sm:px-6">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+      <div className="flex h-[72px] items-center gap-3 border-b border-sidebar-border/80 px-5 sm:px-6">
+        <div className="brand-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-[0_8px_24px_color-mix(in_oklab,var(--primary)_24%,transparent)]">
           <GraduationCap
-            size={20}
+            size={21}
           />
         </div>
 
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-bold">
-            {user?.organizationName ||
-              "NEXORA"}
+          <h1 className="truncate text-lg font-semibold tracking-tight">
+            {brandTitle}
           </h1>
 
-          <p className="text-xs text-muted-foreground">
-            Admission CRM
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {brandSubtitle}
           </p>
         </div>
       </div>
 
-      <nav className="flex-1 space-y-2 overflow-y-auto p-4">
-        <SidebarItem
-          to="/"
-          icon={LayoutDashboard}
-          label="Dashboard"
-          onClick={onNavigate}
-        />
-
-        <SidebarItem
-          to="/leads"
-          icon={Users}
-          label="Leads"
-          onClick={onNavigate}
-        />
-
-        <SidebarItem
-          to="/followups"
-          icon={PhoneCall}
-          label="Followups"
-          onClick={onNavigate}
-        />
-
-        <SidebarItem
-          to="/notifications"
-          icon={Bell}
-          label="Notifications"
-          onClick={onNavigate}
-        />
-
-
-        {user?.role ===
-          "SUPER_ADMIN" && (
+      <div className="flex-1 overflow-y-auto px-3 py-4 scrollbar-thin">
+        {isSuperAdmin ? (
           <>
-            <SidebarItem
-              to="/organizations"
-              icon={Building2}
-              label="Organizations"
-              onClick={
-                onNavigate
-              }
-            />
+            <div className="space-y-1">
+              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+                Platform
+              </p>
 
-            <SidebarItem
-              to="/users"
-              icon={UserCog}
-              label="Users"
-              onClick={
-                onNavigate
-              }
-            />
+              <SidebarItem
+                to="/"
+                icon={LayoutDashboard}
+                label="Platform Dashboard"
+                onClick={onNavigate}
+              />
 
-            <SidebarItem
-              to="/settings"
-              icon={Settings}
-              label="Settings"
-              onClick={
-                onNavigate
-              }
-            />
+              <SidebarItem
+                to="/organizations"
+                icon={Building2}
+                label="Organizations"
+                onClick={onNavigate}
+              />
+
+              <SidebarItem
+                to="/users"
+                icon={UserCog}
+                label="Platform Users"
+                onClick={onNavigate}
+              />
+
+              <SidebarItem
+                to="/notifications"
+                icon={Bell}
+                label="Notifications"
+                onClick={onNavigate}
+              />
+            </div>
+
+            <div className="mt-6 space-y-1">
+              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+                Administration
+              </p>
+
+              <SidebarItem
+                to="/settings"
+                icon={Settings}
+                label="Platform Settings"
+                onClick={onNavigate}
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="space-y-1">
+              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+                Workspace
+              </p>
+
+              <SidebarItem
+                to="/"
+                icon={LayoutDashboard}
+                label="Dashboard"
+                onClick={onNavigate}
+              />
+
+              <SidebarItem
+                to="/leads"
+                icon={Users}
+                label={
+                  isCounselor
+                    ? "Assigned Leads"
+                    : "Leads"
+                }
+                onClick={onNavigate}
+              />
+
+              {(isAdmin ||
+                isCounselor) && (
+                <SidebarItem
+                  to="/followups"
+                  icon={PhoneCall}
+                  label={
+                    isCounselor
+                      ? "My Follow-ups"
+                      : "Follow-ups"
+                  }
+                  onClick={onNavigate}
+                />
+              )}
+
+              <SidebarItem
+                to="/notifications"
+                icon={Bell}
+                label="Notifications"
+                onClick={onNavigate}
+              />
+            </div>
+
+            {isAdmin && (
+              <div className="mt-6 space-y-1">
+                <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+                  Administration
+                </p>
+
+                <SidebarItem
+                  to="/users"
+                  icon={UserCog}
+                  label="Users"
+                  onClick={onNavigate}
+                />
+
+                <SidebarItem
+                  to="/settings"
+                  icon={Settings}
+                  label="Settings"
+                  onClick={onNavigate}
+                />
+              </div>
+            )}
+
+            {isViewer && (
+              <div className="mt-6 rounded-2xl border border-sidebar-border/70 bg-background/40 px-4 py-3 text-xs leading-5 text-muted-foreground">
+                Read-only access
+              </div>
+            )}
           </>
         )}
+      </div>
 
-        {user?.role ===
-          "ADMIN" && (
-          <>
-            <SidebarItem
-              to="/users"
-              icon={UserCog}
-              label="Users"
-              onClick={
-                onNavigate
-              }
-            />
-
-            <SidebarItem
-              to="/settings"
-              icon={Settings}
-              label="Settings"
-              onClick={
-                onNavigate
-              }
-            />
-          </>
-        )}
-      </nav>
-
-      <div className="border-t p-3">
-        <UserDropdown />
+      <div className="border-t border-sidebar-border/80 p-3">
+        <div className="rounded-2xl border border-sidebar-border/70 bg-background/45 p-1 shadow-sm backdrop-blur-sm">
+          <UserDropdown />
+        </div>
       </div>
     </aside>
   );

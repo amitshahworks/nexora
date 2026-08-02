@@ -4,8 +4,6 @@ import {
   Search,
 } from "lucide-react";
 
-
-
 import {
   Button,
 } from "@/components/ui/button";
@@ -52,73 +50,130 @@ export default function AppNavbar({
   const unreadCount =
     data?.unreadCount ?? 0;
 
+  const isSuperAdmin =
+    user?.role ===
+    "SUPER_ADMIN";
+
+  const isAdmin =
+    user?.role ===
+    "ADMIN";
+
+  const isCounselor =
+    user?.role ===
+    "COUNSELOR";
+
+  const workspaceLabel =
+    isSuperAdmin
+      ? "Platform Console"
+      : isAdmin
+        ? "Admission CRM"
+        : isCounselor
+          ? "My Workspace"
+          : "Viewer Mode";
+
+  const mobileTitle =
+    isSuperAdmin
+      ? "NEXORA"
+      : user?.organizationName ??
+        "NEXORA";
+
+  const searchPlaceholder =
+    isSuperAdmin
+      ? "Search organizations, users..."
+      : isCounselor
+        ? "Search assigned leads..."
+        : isAdmin
+          ? "Search leads, users..."
+          : "Search leads...";
+
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-background/95 px-4 backdrop-blur sm:px-5 lg:px-6">
-      <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="shrink-0 lg:hidden"
-          aria-label="Open navigation menu"
-          onClick={
-            onOpenSidebar
-          }
-        >
-          <Menu size={22} />
-        </Button>
-
-        <div className="relative hidden w-64 md:block lg:w-80">
-          <Search
-            size={18}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-
-          <Input
-            className="pl-10"
-            placeholder="Search leads, users..."
-          />
-        </div>
-
-        <p className="truncate text-sm font-medium md:hidden">
-          {user?.organizationName ??
-            "NEXORA"}
-        </p>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2 sm:gap-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            asChild
+    <header className="sticky top-0 z-30 border-b border-border/70 bg-background/80 backdrop-blur-xl">
+      <div className="flex h-[72px] items-center justify-between gap-4 px-4 sm:px-5 lg:px-7 xl:px-8">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0 border border-border/70 bg-background/70 shadow-sm lg:hidden"
+            aria-label="Open navigation menu"
+            onClick={
+              onOpenSidebar
+            }
           >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="relative"
-              aria-label="Open notifications"
-            >
-              <Bell size={21} />
+            <Menu size={20} />
+          </Button>
 
-              {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
-                  {unreadCount > 99
-                    ? "99+"
-                    : unreadCount}
-                </span>
-              )}
-            </Button>
-          </DropdownMenuTrigger>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold md:hidden">
+              {mobileTitle}
+            </p>
 
-          <NotificationDropdown />
-        </DropdownMenu>
+            <p className="hidden text-xs text-muted-foreground md:block">
+              {workspaceLabel}
+            </p>
 
-        <div className="hidden md:block">
-          <UserDropdown />
+            <p className="hidden truncate text-sm font-semibold md:block">
+              Welcome back,{" "}
+              {user?.name ??
+                "User"}
+            </p>
+          </div>
+
+          <div className="relative hidden w-64 lg:block xl:w-80">
+            <Search
+              size={17}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+
+            <Input
+              className="h-10 border-border/80 bg-background/70 pl-10 shadow-sm"
+              placeholder={
+                searchPlaceholder
+              }
+              aria-label={
+                searchPlaceholder
+              }
+            />
+          </div>
         </div>
 
-        <div className="md:hidden">
-          <UserDropdown />
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              asChild
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="relative border border-border/70 bg-background/70 shadow-sm"
+                aria-label="Open notifications"
+              >
+                <Bell size={19} />
+
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-background bg-destructive px-1 text-[10px] font-semibold text-white shadow-sm">
+                    {unreadCount >
+                    99
+                      ? "99+"
+                      : unreadCount}
+                  </span>
+                )}
+              </Button>
+            </DropdownMenuTrigger>
+
+            <NotificationDropdown />
+          </DropdownMenu>
+
+          <div className="hidden max-w-[210px] sm:block">
+            <UserDropdown />
+          </div>
+
+          <div className="sm:hidden">
+            <UserDropdown
+              compact
+            />
+          </div>
         </div>
       </div>
     </header>

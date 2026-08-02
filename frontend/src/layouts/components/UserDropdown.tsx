@@ -1,6 +1,7 @@
 import {
   LogOut,
-  User,
+  Settings,
+  Shield,
 } from "lucide-react";
 
 import {
@@ -28,7 +29,13 @@ import {
   useAuthStore,
 } from "@/store/auth.store";
 
-export default function UserDropdown() {
+interface Props {
+  compact?: boolean;
+}
+
+export default function UserDropdown({
+  compact = false,
+}: Props) {
   const navigate =
     useNavigate();
 
@@ -41,6 +48,23 @@ export default function UserDropdown() {
     useAuthStore(
       (state) => state.logout
     );
+
+  const initials =
+    user?.name
+      ?.split(" ")
+      .map((part) =>
+        part.charAt(0)
+      )
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() ??
+    "U";
+
+  const canOpenSettings =
+    user?.role ===
+      "ADMIN" ||
+    user?.role ===
+      "SUPER_ADMIN";
 
   const handleLogout = () => {
     logout();
@@ -59,36 +83,38 @@ export default function UserDropdown() {
         asChild
       >
         <Button
-          type="button"
-          variant="ghost"
-          className="h-auto w-full justify-start gap-3 px-2 py-2"
-          aria-label="Open user menu"
-        >
-          <Avatar className="h-9 w-9 shrink-0">
-            <div className="flex h-full w-full items-center justify-center bg-primary text-sm font-semibold text-primary-foreground">
-              {user?.name
-                ?.charAt(0)
-                .toUpperCase() ??
-                "U"}
-            </div>
-          </Avatar>
+        type="button"
+        variant="ghost"
+        className={
+          compact
+            ? "h-10 w-10 rounded-xl p-0"
+            : "h-auto w-full justify-start gap-3 px-2 py-2"
+        }
+        aria-label="Open user menu"
+      >
+        <Avatar className="h-9 w-9 shrink-0">
+          <div className="flex h-full w-full items-center justify-center bg-primary text-xs font-semibold text-primary-foreground">
+            {initials}
+          </div>
+        </Avatar>
 
-          <div className="min-w-0 text-left">
+        {!compact && (
+          <div className="min-w-0 flex-1 text-left">
             <p className="truncate text-sm font-medium">
-              {user?.name ??
-                "User"}
+              {user?.name ?? "User"}
             </p>
 
             <p className="truncate text-xs text-muted-foreground">
-              {user?.role ??
-                "User"}
+              {user?.role ?? "User"}
             </p>
           </div>
-        </Button>
+        )}
+      </Button>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent
         align="end"
+        sideOffset={8}
         className="w-64"
       >
         <DropdownMenuLabel>
@@ -110,7 +136,7 @@ export default function UserDropdown() {
         <DropdownMenuItem
           disabled
         >
-          <User
+          <Shield
             size={16}
           />
 
@@ -119,6 +145,22 @@ export default function UserDropdown() {
               "User"}
           </span>
         </DropdownMenuItem>
+
+        {canOpenSettings && (
+          <DropdownMenuItem
+            onClick={() =>
+              navigate(
+                "/settings"
+              )
+            }
+          >
+            <Settings
+              size={16}
+            />
+
+            Settings
+          </DropdownMenuItem>
+        )}
 
         <DropdownMenuSeparator />
 

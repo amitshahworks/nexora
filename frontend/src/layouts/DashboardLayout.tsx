@@ -24,46 +24,52 @@ export default function DashboardLayout() {
   ] = useState(false);
 
   return (
-    <div className="flex min-h-screen bg-muted/20">
-      <AppSidebar />
+    <div className="min-h-screen bg-background">
+      <div className="flex min-h-screen">
+        <AppSidebar />
 
-      <Sheet
-        open={
-          mobileSidebarOpen
-        }
-        onOpenChange={
-          setMobileSidebarOpen
-        }
-      >
-        <SheetContent
-          side="left"
-          className="w-72 p-0"
+        <Sheet
+          open={mobileSidebarOpen}
+          onOpenChange={
+            setMobileSidebarOpen
+          }
         >
-          <AppSidebar
-            mobile
-            onNavigate={() =>
+          <SheetContent
+            side="left"
+            className="w-[280px] border-r border-sidebar-border bg-sidebar p-0 sm:w-72"
+          >
+            <AppSidebar
+              mobile
+              onNavigate={() =>
+                setMobileSidebarOpen(
+                  false
+                )
+              }
+            />
+          </SheetContent>
+        </Sheet>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <AppNavbar
+            onOpenSidebar={() =>
               setMobileSidebarOpen(
-                false
+                true
               )
             }
           />
-        </SheetContent>
-      </Sheet>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <AppNavbar
-          onOpenSidebar={() =>
-            setMobileSidebarOpen(
-              true
-            )
-          }
-        />
+          <main className="relative flex-1 overflow-x-hidden">
+            <div className="pointer-events-none absolute inset-0 -z-10 opacity-70">
+              <div className="absolute left-0 top-0 h-72 w-72 rounded-full bg-primary/5 blur-3xl" />
 
-        <main className="flex-1 overflow-x-hidden p-4 sm:p-5 lg:p-6">
-          <div className="mx-auto w-full max-w-[1600px]">
-            <Outlet />
-          </div>
-        </main>
+              <div className="absolute right-0 top-20 h-80 w-80 rounded-full bg-cyan-500/5 blur-3xl" />
+            </div>
+
+            <div className="page-shell px-4 py-5 sm:px-5 sm:py-6 lg:px-7 lg:py-7 xl:px-8">
+              <Outlet />
+            </div>
+          </main>
+        </div>
       </div>
     </div>
   );

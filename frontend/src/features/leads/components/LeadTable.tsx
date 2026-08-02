@@ -25,6 +25,9 @@ import DeleteLeadDialog
 import EditLeadDialog
   from "./EditLeadDialog";
 
+import LeadCard
+  from "./LeadCard";
+
 import {
   useLeads,
 } from "../hooks/useLeads";
@@ -40,6 +43,7 @@ interface Props {
   status: LeadStatus | "";
   stage: LeadStage | "";
   page: number;
+
   setPage: React.Dispatch<
     React.SetStateAction<number>
   >;
@@ -91,15 +95,34 @@ export default function LeadTable({
 
   if (leads.length === 0) {
     return (
-      <div className="p-8 text-center text-sm text-muted-foreground sm:p-10">
-        No leads found.
+      <div className="p-8 text-center sm:p-10">
+        <p className="font-medium">
+          No leads found
+        </p>
+
+        <p className="mt-1 text-sm text-muted-foreground">
+          Try changing your search or filters.
+        </p>
       </div>
     );
   }
 
   return (
     <>
-      <div className="w-full overflow-x-auto">
+      {/* Mobile and tablet cards */}
+      <div className="space-y-4 p-3 sm:p-4 lg:hidden">
+        {leads.map(
+          (lead: Lead) => (
+            <LeadCard
+              key={lead.id}
+              lead={lead}
+            />
+          )
+        )}
+      </div>
+
+      {/* Desktop table */}
+      <div className="hidden w-full overflow-x-auto lg:block">
         <Table className="min-w-[1050px]">
           <TableHeader>
             <TableRow>
@@ -154,7 +177,8 @@ export default function LeadTable({
                   </TableCell>
 
                   <TableCell className="max-w-64 truncate">
-                    {lead.email}
+                    {lead.email ||
+                      "—"}
                   </TableCell>
 
                   <TableCell className="whitespace-nowrap">
@@ -162,11 +186,13 @@ export default function LeadTable({
                   </TableCell>
 
                   <TableCell className="max-w-40 truncate">
-                    {lead.source}
+                    {lead.source ||
+                      "—"}
                   </TableCell>
 
                   <TableCell className="max-w-48 truncate">
-                    {lead.assignedTo?.name ??
+                    {lead.assignedTo
+                      ?.name ??
                       "Unassigned"}
                   </TableCell>
 
@@ -192,10 +218,7 @@ export default function LeadTable({
                           );
                         }}
                       >
-                        <Eye
-                          size={16}
-                          className="mr-2"
-                        />
+                        <Eye size={15} />
                         View
                       </Button>
 
@@ -215,8 +238,12 @@ export default function LeadTable({
                         }
                       >
                         <DeleteLeadDialog
-                          leadId={lead.id}
-                          leadName={lead.name}
+                          leadId={
+                            lead.id
+                          }
+                          leadName={
+                            lead.name
+                          }
                         />
                       </div>
                     </div>
@@ -229,11 +256,12 @@ export default function LeadTable({
       </div>
 
       {pagination && (
-        <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-sm text-muted-foreground">
-            Page {pagination.page} of{" "}
+        <div className="flex flex-col gap-3 border-t border-border/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-center text-sm text-muted-foreground sm:text-left">
+            Page{" "}
+            {pagination.page} of{" "}
             {pagination.totalPages}
-          </div>
+          </p>
 
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <Button
