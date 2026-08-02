@@ -1,7 +1,6 @@
 import {
   Bell,
   Building2,
-  FileText,
   GraduationCap,
   LayoutDashboard,
   PhoneCall,
@@ -88,12 +87,6 @@ export default function AppSidebar({
           onClick={onNavigate}
         />
 
-        <SidebarItem
-          to="/documents"
-          icon={FileText}
-          label="Documents"
-          onClick={onNavigate}
-        />
 
         {user?.role ===
           "SUPER_ADMIN" && (
