@@ -64,8 +64,8 @@ export default function AppSidebar({
     <aside
       className={
         mobile
-          ? "flex h-full w-full flex-col bg-sidebar text-sidebar-foreground"
-          : "hidden h-screen w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex"
+          ? "flex h-full min-h-0 w-full flex-col bg-sidebar text-sidebar-foreground"
+          : "hidden h-full min-h-0 w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex"
       }
     >
       <div className="flex h-[72px] items-center gap-3 border-b border-sidebar-border/80 px-5 sm:px-6">
@@ -86,7 +86,7 @@ export default function AppSidebar({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-4 scrollbar-thin">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 scrollbar-thin">
         {isSuperAdmin ? (
           <>
             <div className="space-y-1">

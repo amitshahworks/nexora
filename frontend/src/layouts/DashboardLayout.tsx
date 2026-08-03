@@ -24,19 +24,21 @@ export default function DashboardLayout() {
   ] = useState(false);
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="flex min-h-screen">
+    <div className="h-screen overflow-hidden bg-background">
+      <div className="flex h-full overflow-hidden">
         <AppSidebar />
 
         <Sheet
-          open={mobileSidebarOpen}
+          open={
+            mobileSidebarOpen
+          }
           onOpenChange={
             setMobileSidebarOpen
           }
         >
           <SheetContent
             side="left"
-            className="w-[280px] border-r border-sidebar-border bg-sidebar p-0 sm:w-72"
+            className="h-full w-[280px] border-r border-sidebar-border bg-sidebar p-0 sm:w-72"
           >
             <AppSidebar
               mobile
@@ -49,7 +51,7 @@ export default function DashboardLayout() {
           </SheetContent>
         </Sheet>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <AppNavbar
             onOpenSidebar={() =>
               setMobileSidebarOpen(
@@ -58,7 +60,7 @@ export default function DashboardLayout() {
             }
           />
 
-          <main className="relative flex-1 overflow-x-hidden">
+          <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
             <div className="pointer-events-none absolute inset-0 -z-10 opacity-70">
               <div className="absolute left-0 top-0 h-72 w-72 rounded-full bg-primary/5 blur-3xl" />
 
