@@ -19,6 +19,7 @@ import followUpRoutes from "./modules/followup/followup.routes";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 import notificationRoutes from "./modules/notification/notification.routes";
 import documentRoutes from "./modules/document/document.routes";
+import platformDashboardRoutes from "./modules/platform-dashboard/platform-dashboard.routes";
 
 const app = express();
 
@@ -34,11 +35,6 @@ const allowedOrigins = [
   "https://nexora-admission-crm.vercel.app",
   process.env.FRONTEND_URL,
 ].filter((origin): origin is string => Boolean(origin));
-
-console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-console.log("Allowed CORS Origins:");
-console.log(allowedOrigins);
-console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
 
 /**
  * Configure Cross-Origin Resource Sharing.
@@ -63,8 +59,6 @@ app.use(
       if (allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-
-      console.error("Blocked CORS Origin:", origin);
 
       return callback(
         new Error(`Origin ${origin} is not allowed by CORS`)
@@ -131,6 +125,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/leads", LeadRoutes);
 app.use("/api/followups", followUpRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/platform-dashboard", platformDashboardRoutes);
 app.use("/api/notifications", notificationRoutes);
 
 /**
