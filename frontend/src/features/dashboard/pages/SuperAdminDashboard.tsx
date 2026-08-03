@@ -44,6 +44,9 @@ import PlatformActivityFeed
 import PlatformSystemHealth
   from "../components/PlatformSystemHealth";
 
+import OrganizationGrowthChart
+  from "../components/OrganizationGrowthChart";
+
 export default function SuperAdminDashboard() {
   const navigate =
     useNavigate();
@@ -151,6 +154,11 @@ export default function SuperAdminDashboard() {
           platformStats
         }
       />
+
+      <section>
+        <OrganizationGrowthChart />
+      </section>
+
 
       <section className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
         <PlatformRecentOrganizations />

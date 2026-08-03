@@ -345,4 +345,168 @@ async getSystemHealth() {
     },
   };
 }
+
+/**
+ * Returns monthly organization growth for the requested recent period.
+ *
+ * The result includes zero-value months so the frontend chart remains
+ * continuous even when no organization was created during a month.
+ */
+async getOrganizationGrowth(
+  monthsCount = 6
+) {
+  const safeMonthsCount =
+    Math.min(
+      Math.max(
+        monthsCount,
+        1
+      ),
+      24
+    );
+
+  const now =
+    new Date();
+
+  const startDate =
+    new Date(
+      now.getFullYear(),
+      now.getMonth() -
+        safeMonthsCount +
+        1,
+      1
+    );
+
+  const organizations =
+    await prisma.organization.findMany({
+      where: {
+        createdAt: {
+          gte: startDate,
+        },
+      },
+
+      select: {
+        createdAt: true,
+      },
+
+      orderBy: {
+        createdAt: "asc",
+      },
+    });
+
+  const monthlyGrowth =
+    Array.from({
+      length:
+        safeMonthsCount,
+    }).map(
+      (_, index) => {
+        const monthDate =
+          new Date(
+            startDate.getFullYear(),
+            startDate.getMonth() +
+              index,
+            1
+          );
+
+        return {
+          key: `${monthDate.getFullYear()}-${String(
+            monthDate.getMonth() +
+              1
+          ).padStart(
+            2,
+            "0"
+          )}`,
+
+          month:
+            monthDate.toLocaleDateString(
+              "en-IN",
+              {
+                month:
+                  "short",
+              }
+            ),
+
+          year:
+            monthDate.getFullYear(),
+
+          created:
+            0,
+
+          total:
+            0,
+        };
+      }
+    );
+
+  const growthByMonth =
+    new Map(
+      monthlyGrowth.map(
+        (item) => [
+          item.key,
+          item,
+        ]
+      )
+    );
+
+  organizations.forEach(
+    (organization) => {
+      const date =
+        organization.createdAt;
+
+      const key =
+        `${date.getFullYear()}-${String(
+          date.getMonth() +
+            1
+        ).padStart(
+          2,
+          "0"
+        )}`;
+
+      const month =
+        growthByMonth.get(
+          key
+        );
+
+      if (month) {
+        month.created +=
+          1;
+      }
+    }
+  );
+
+  const organizationsBeforePeriod =
+    await prisma.organization.count({
+      where: {
+        createdAt: {
+          lt: startDate,
+        },
+      },
+    });
+
+  let runningTotal =
+    organizationsBeforePeriod;
+
+  return monthlyGrowth.map(
+    (item) => {
+      runningTotal +=
+        item.created;
+
+      return {
+        month:
+          item.month,
+
+        year:
+          item.year,
+
+        label:
+          `${item.month} ${item.year}`,
+
+        created:
+          item.created,
+
+        total:
+          runningTotal,
+      };
+    }
+  );
+}
 }

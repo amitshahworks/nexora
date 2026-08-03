@@ -96,4 +96,40 @@ getSystemHealth = asyncHandler(
     );
   }
 );
+
+/**
+ * Returns monthly organization creation and cumulative growth metrics.
+ */
+getOrganizationGrowth =
+  asyncHandler(
+    async (
+      req: Request,
+      res: Response
+    ) => {
+      const requestedMonths =
+        Number(
+          req.query.months ??
+            6
+        );
+
+      const months =
+        Number.isFinite(
+          requestedMonths
+        )
+          ? requestedMonths
+          : 6;
+
+      const growth =
+        await this
+          .platformDashboardService
+          .getOrganizationGrowth(
+            months
+          );
+
+      return ApiResponse.success(
+        res,
+        growth
+      );
+    }
+  );
 }

@@ -64,4 +64,10 @@ router.get(
   platformDashboardController.getSystemHealth
 );
 
+router.get(
+  "/organizations/growth",
+  platformDashboardController
+    .getOrganizationGrowth
+);
+
 export default router;
