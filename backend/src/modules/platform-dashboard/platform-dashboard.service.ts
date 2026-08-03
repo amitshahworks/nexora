@@ -265,4 +265,84 @@ async getRecentActivity() {
     )
     .slice(0, 10);
 }
+
+
+/**
+ * Returns verifiable runtime health information for the Super Admin dashboard.
+ *
+ * Database connectivity is checked with a lightweight query. API uptime and
+ * environment details come directly from the running Node.js process.
+ */
+async getSystemHealth() {
+  const checkedAt =
+    new Date();
+
+  let databaseStatus:
+    | "HEALTHY"
+    | "UNAVAILABLE" =
+    "HEALTHY";
+
+  try {
+    await prisma.$queryRaw`
+      SELECT 1
+    `;
+  } catch (error) {
+    databaseStatus =
+      "UNAVAILABLE";
+
+    console.error(
+      "Platform health database check failed",
+      error
+    );
+  }
+
+  const uptimeSeconds =
+    Math.floor(
+      process.uptime()
+    );
+
+  const overallStatus =
+    databaseStatus ===
+    "HEALTHY"
+      ? "HEALTHY"
+      : "DEGRADED";
+
+  return {
+    overallStatus,
+
+    services: {
+      api: {
+        status:
+          "HEALTHY",
+        message:
+          "NEXORA API is online",
+      },
+
+      database: {
+        status:
+          databaseStatus,
+
+        message:
+          databaseStatus ===
+          "HEALTHY"
+            ? "PostgreSQL connection is available"
+            : "PostgreSQL connection is unavailable",
+      },
+    },
+
+    runtime: {
+      environment:
+        process.env.NODE_ENV ??
+        "development",
+
+      uptimeSeconds,
+
+      nodeVersion:
+        process.version,
+
+      checkedAt:
+        checkedAt.toISOString(),
+    },
+  };
+}
 }

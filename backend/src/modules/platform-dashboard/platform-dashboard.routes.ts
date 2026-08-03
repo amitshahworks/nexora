@@ -57,4 +57,11 @@ router.get(
   platformDashboardController.getRecentActivity
 );
 
+router.get(
+  "/health",
+  authMiddleware,
+  authorize(Role.SUPER_ADMIN),
+  platformDashboardController.getSystemHealth
+);
+
 export default router;

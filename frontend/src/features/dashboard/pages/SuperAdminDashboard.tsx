@@ -41,6 +41,9 @@ import {
 import PlatformActivityFeed
   from "../components/PlatformActivityFeed";
 
+import PlatformSystemHealth
+  from "../components/PlatformSystemHealth";
+
 export default function SuperAdminDashboard() {
   const navigate =
     useNavigate();
@@ -155,8 +158,10 @@ export default function SuperAdminDashboard() {
         <PlatformQuickActions />
       </section>
 
-      <section>
+      <section className="grid gap-6 xl:grid-cols-2">
         <PlatformActivityFeed />
+
+        <PlatformSystemHealth />
       </section>
 
     </div>

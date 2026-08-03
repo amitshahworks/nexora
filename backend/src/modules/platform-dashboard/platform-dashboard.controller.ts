@@ -80,4 +80,20 @@ getRecentActivity = asyncHandler(
     );
   }
 );
+
+
+/**
+ * Returns runtime health information for the platform dashboard.
+ */
+getSystemHealth = asyncHandler(
+  async (_req: Request, res: Response) => {
+    const health =
+      await this.platformDashboardService.getSystemHealth();
+
+    return ApiResponse.success(
+      res,
+      health
+    );
+  }
+);
 }
