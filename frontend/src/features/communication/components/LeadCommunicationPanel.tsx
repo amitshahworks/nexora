@@ -1,0 +1,786 @@
+/**
+ * Displays communication actions and history for a single lead.
+ *
+ * Admins and counselors may send WhatsApp messages and initiate calls.
+ * Viewers can inspect communication history without performing actions.
+ */
+
+import {
+  CheckCircle2,
+  CircleAlert,
+  MessageCircle,
+  PhoneCall,
+  Send,
+} from "lucide-react";
+
+import {
+  useState,
+} from "react";
+
+import {
+  Badge,
+} from "@/components/ui/badge";
+
+import {
+  Button,
+} from "@/components/ui/button";
+
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+import {
+  useAuthStore,
+} from "@/store/auth.store";
+
+import {
+  useInitiateVoiceCall,
+} from "../hooks/useInitiateVoiceCall";
+
+import {
+  useLeadCommunicationLogs,
+} from "../hooks/useLeadCommunicationLogs";
+
+import {
+  useMessageTemplates,
+} from "../hooks/useMessageTemplates";
+
+import {
+  useSendWhatsAppMessage,
+} from "../hooks/useSendWhatsAppMessage";
+
+import type {
+  CommunicationLog,
+  CommunicationStatus,
+} from "../types/communication.types";
+
+import {
+  resolveTemplateVariables,
+} from "../utils/templateVariableResolver";
+
+interface Props {
+  leadId: string;
+  leadName: string;
+  phone: string;
+  organizationName: string;
+  counselorName: string;
+}
+
+export default function LeadCommunicationPanel({
+  leadId,
+  leadName,
+  phone,
+  organizationName,
+  counselorName,
+}: Props) {
+  const [
+    message,
+    setMessage,
+  ] = useState("");
+
+  const [
+    callPurpose,
+    setCallPurpose,
+  ] = useState(
+    "Admission enquiry follow-up"
+  );
+
+  const [
+    selectedTemplateId,
+    setSelectedTemplateId,
+  ] = useState("");
+
+  const user =
+    useAuthStore(
+      (state) => state.user
+    );
+
+  const {
+    data: logs = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useLeadCommunicationLogs(
+    leadId
+  );
+
+  const {
+    data: templates = [],
+    isLoading:
+      templatesLoading,
+    isError:
+      templatesError,
+  } = useMessageTemplates();
+
+  const sendMessageMutation =
+    useSendWhatsAppMessage(
+      leadId
+    );
+
+  const callMutation =
+    useInitiateVoiceCall(
+      leadId
+    );
+
+  const canCommunicate =
+    user?.role === "ADMIN" ||
+    user?.role ===
+      "COUNSELOR";
+
+  function handleTemplateChange(
+    templateId: string
+  ) {
+    setSelectedTemplateId(
+      templateId
+    );
+
+    const template =
+      templates.find(
+        (item) =>
+          item.id ===
+          templateId
+      );
+
+    if (!template) {
+      return;
+    }
+
+    const resolvedContent =
+      resolveTemplateVariables(
+        template.content,
+        {
+          leadName,
+          leadPhone:
+            phone,
+          organizationName,
+          counselorName,
+        }
+      );
+
+    setMessage(
+      resolvedContent
+    );
+  }
+
+  async function handleSendMessage() {
+    const trimmedMessage =
+      message.trim();
+
+    if (
+      !trimmedMessage ||
+      sendMessageMutation.isPending
+    ) {
+      return;
+    }
+
+    await sendMessageMutation.mutateAsync({
+      leadId,
+      content:
+        trimmedMessage,
+    });
+
+    setMessage("");
+    setSelectedTemplateId("");
+  }
+
+  async function handleInitiateCall() {
+    if (
+      callMutation.isPending
+    ) {
+      return;
+    }
+
+    await callMutation.mutateAsync({
+      leadId,
+      purpose:
+        callPurpose.trim() ||
+        undefined,
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <MessageCircle
+            size={18}
+          />
+
+          Communication
+        </CardTitle>
+
+        <CardDescription>
+          Send messages, initiate calls, and review communication history for{" "}
+          {leadName}.
+        </CardDescription>
+      </CardHeader>
+
+      <CardContent className="space-y-6">
+        {canCommunicate && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <MessageCircle
+                    size={18}
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    Send WhatsApp
+                  </p>
+
+                  <p className="truncate text-xs text-muted-foreground">
+                    Recipient:{" "}
+                    {phone}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-2">
+                <label className="text-sm font-medium">
+                  Message template
+                </label>
+
+                <Select
+                  value={
+                    selectedTemplateId
+                  }
+                  onValueChange={
+                    handleTemplateChange
+                  }
+                  disabled={
+                    templatesLoading ||
+                    templatesError ||
+                    templates.length ===
+                      0
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue
+                      placeholder={
+                        templatesLoading
+                          ? "Loading templates..."
+                          : templatesError
+                            ? "Unable to load templates"
+                            : templates.length ===
+                                0
+                              ? "No active templates"
+                              : "Select a template"
+                      }
+                    />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    {templates.map(
+                      (
+                        template
+                      ) => (
+                        <SelectItem
+                          key={
+                            template.id
+                          }
+                          value={
+                            template.id
+                          }
+                        >
+                          {
+                            template.name
+                          }
+                        </SelectItem>
+                      )
+                    )}
+                  </SelectContent>
+                </Select>
+
+                <p className="text-xs text-muted-foreground">
+                  Selecting a template fills the message with resolved lead and organization details.
+                </p>
+              </div>
+
+              <label className="mt-4 block text-sm font-medium">
+                Message
+              </label>
+
+              <textarea
+                value={
+                  message
+                }
+                rows={6}
+                maxLength={
+                  4096
+                }
+                placeholder="Write a message for this lead..."
+                className="mt-2 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
+                onChange={(
+                  event
+                ) =>
+                  setMessage(
+                    event
+                      .target
+                      .value
+                  )
+                }
+              />
+
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-muted-foreground">
+                  {
+                    message.length
+                  }
+                  /4096
+                </p>
+
+                <Button
+                  type="button"
+                  className="w-full sm:w-auto"
+                  disabled={
+                    !message.trim() ||
+                    sendMessageMutation.isPending
+                  }
+                  onClick={
+                    handleSendMessage
+                  }
+                >
+                  <Send
+                    size={16}
+                  />
+
+                  {sendMessageMutation.isPending
+                    ? "Sending..."
+                    : "Send WhatsApp"}
+                </Button>
+              </div>
+
+              {sendMessageMutation.isError && (
+                <ActionError
+                  message={
+                    sendMessageMutation
+                      .error
+                      ?.message ??
+                    "Unable to send the WhatsApp message."
+                  }
+                />
+              )}
+
+              {sendMessageMutation.isSuccess && (
+                <ActionSuccess message="WhatsApp message sent successfully." />
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <PhoneCall
+                    size={18}
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    Initiate Call
+                  </p>
+
+                  <p className="truncate text-xs text-muted-foreground">
+                    Recipient:{" "}
+                    {phone}
+                  </p>
+                </div>
+              </div>
+
+              <label className="mt-4 block text-sm font-medium">
+                Call purpose
+              </label>
+
+              <textarea
+                value={
+                  callPurpose
+                }
+                rows={4}
+                maxLength={
+                  500
+                }
+                placeholder="Reason for calling this lead..."
+                className="mt-2 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
+                onChange={(
+                  event
+                ) =>
+                  setCallPurpose(
+                    event
+                      .target
+                      .value
+                  )
+                }
+              />
+
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-muted-foreground">
+                  {
+                    callPurpose.length
+                  }
+                  /500
+                </p>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  disabled={
+                    callMutation.isPending
+                  }
+                  onClick={
+                    handleInitiateCall
+                  }
+                >
+                  <PhoneCall
+                    size={16}
+                  />
+
+                  {callMutation.isPending
+                    ? "Initiating..."
+                    : "Initiate Call"}
+                </Button>
+              </div>
+
+              {callMutation.isError && (
+                <ActionError
+                  message={
+                    callMutation
+                      .error
+                      ?.message ??
+                    "Unable to initiate the call."
+                  }
+                />
+              )}
+
+              {callMutation.isSuccess && (
+                <ActionSuccess message="Voice call initiated successfully." />
+              )}
+            </div>
+          </div>
+        )}
+
+        {!canCommunicate && (
+          <div className="rounded-xl border border-border/70 bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+            You have read-only access to this lead’s communication history.
+          </div>
+        )}
+
+        <div>
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="font-semibold">
+                Communication History
+              </h3>
+
+              <p className="mt-1 text-sm text-muted-foreground">
+                WhatsApp messages and voice-call events are shown newest first.
+              </p>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={
+                isLoading
+              }
+              onClick={() =>
+                refetch()
+              }
+            >
+              {isLoading
+                ? "Refreshing..."
+                : "Refresh"}
+            </Button>
+          </div>
+
+          {isLoading && (
+            <CommunicationTimelineSkeleton />
+          )}
+
+          {isError && (
+            <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-5 text-center">
+              <p className="font-medium text-destructive">
+                Unable to load communication history.
+              </p>
+            </div>
+          )}
+
+          {!isLoading &&
+            !isError &&
+            logs.length ===
+              0 && (
+              <div className="rounded-2xl border border-dashed border-border/80 px-5 py-10 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                  <MessageCircle
+                    size={22}
+                  />
+                </div>
+
+                <p className="mt-4 font-medium">
+                  No communication yet
+                </p>
+
+                <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-muted-foreground">
+                  Messages and calls involving this lead will appear here.
+                </p>
+              </div>
+            )}
+
+          {!isLoading &&
+            !isError &&
+            logs.length >
+              0 && (
+              <div className="relative space-y-1">
+                {logs.map(
+                  (log) => (
+                    <CommunicationTimelineItem
+                      key={
+                        log.id
+                      }
+                      log={
+                        log
+                      }
+                    />
+                  )
+                )}
+              </div>
+            )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface TimelineItemProps {
+  log: CommunicationLog;
+}
+
+function CommunicationTimelineItem({
+  log,
+}: TimelineItemProps) {
+  const isWhatsApp =
+    log.channel ===
+    "WHATSAPP";
+
+  return (
+    <div className="flex gap-3 rounded-xl px-2 py-4 transition-colors hover:bg-muted/30">
+      <div
+        className={[
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+          isWhatsApp
+            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+            : "bg-primary/10 text-primary",
+        ].join(" ")}
+      >
+        {isWhatsApp ? (
+          <MessageCircle
+            size={18}
+          />
+        ) : (
+          <PhoneCall
+            size={18}
+          />
+        )}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <p className="font-medium">
+              {isWhatsApp
+                ? "WhatsApp message"
+                : "Voice call"}
+            </p>
+
+            <p className="mt-1 break-words whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
+              {log.content ||
+                "No communication details available."}
+            </p>
+          </div>
+
+          <CommunicationStatusBadge
+            status={
+              log.status
+            }
+          />
+        </div>
+
+        <div className="mt-3 flex flex-col gap-1 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
+          <span>
+            {new Date(
+              log.createdAt
+            ).toLocaleString(
+              "en-IN"
+            )}
+          </span>
+
+          {log.user?.name && (
+            <span>
+              By{" "}
+              {
+                log.user
+                  .name
+              }
+            </span>
+          )}
+
+          {log.communicationProvider
+            ?.name && (
+            <span>
+              {
+                log
+                  .communicationProvider
+                  .name
+              }
+            </span>
+          )}
+        </div>
+
+        {log.errorMessage && (
+          <p className="mt-2 text-xs text-destructive">
+            {
+              log.errorMessage
+            }
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface StatusBadgeProps {
+  status: CommunicationStatus;
+}
+
+function CommunicationStatusBadge({
+  status,
+}: StatusBadgeProps) {
+  if (
+    status === "FAILED"
+  ) {
+    return (
+      <Badge variant="destructive">
+        Failed
+      </Badge>
+    );
+  }
+
+  if (
+    status === "SENT" ||
+    status ===
+      "DELIVERED"
+  ) {
+    return (
+      <Badge>
+        {status ===
+        "DELIVERED"
+          ? "Delivered"
+          : "Sent"}
+      </Badge>
+    );
+  }
+
+  return (
+    <Badge variant="secondary">
+      {formatStatus(
+        status
+      )}
+    </Badge>
+  );
+}
+
+function formatStatus(
+  status: CommunicationStatus
+) {
+  return status
+    .toLowerCase()
+    .replace(
+      /_/g,
+      " "
+    )
+    .replace(
+      /^\w/,
+      (character) =>
+        character.toUpperCase()
+    );
+}
+
+function ActionError({
+  message,
+}: {
+  message: string;
+}) {
+  return (
+    <div className="mt-3 flex gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+      <CircleAlert
+        size={16}
+        className="mt-0.5 shrink-0"
+      />
+
+      <p>
+        {message}
+      </p>
+    </div>
+  );
+}
+
+function ActionSuccess({
+  message,
+}: {
+  message: string;
+}) {
+  return (
+    <div className="mt-3 flex gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+      <CheckCircle2
+        size={16}
+        className="mt-0.5 shrink-0"
+      />
+
+      <p>
+        {message}
+      </p>
+    </div>
+  );
+}
+
+function CommunicationTimelineSkeleton() {
+  return (
+    <div className="space-y-4">
+      {Array.from({
+        length: 3,
+      }).map(
+        (_, index) => (
+          <div
+            key={index}
+            className="flex gap-3"
+          >
+            <div className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-muted" />
+
+            <div className="flex-1 space-y-2 py-1">
+              <div className="h-4 w-40 animate-pulse rounded bg-muted" />
+
+              <div className="h-3 w-full max-w-xl animate-pulse rounded bg-muted/70" />
+
+              <div className="h-3 w-32 animate-pulse rounded bg-muted/60" />
+            </div>
+          </div>
+        )
+      )}
+    </div>
+  );
+}

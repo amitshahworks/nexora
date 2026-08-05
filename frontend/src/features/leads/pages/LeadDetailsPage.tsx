@@ -46,6 +46,13 @@ import {
   useLead,
 } from "../hooks/useLead";
 
+import LeadCommunicationPanel
+  from "@/features/communication/components/LeadCommunicationPanel";
+
+import {
+  useAuthStore,
+} from "@/store/auth.store";
+
 export default function LeadDetailsPage() {
   const navigate =
     useNavigate();
@@ -61,6 +68,11 @@ export default function LeadDetailsPage() {
     isLoading,
     isError,
   } = useLead(id);
+
+  const user =
+  useAuthStore(
+    (state) => state.user
+  );
 
   if (isLoading) {
     return (
@@ -135,6 +147,20 @@ export default function LeadDetailsPage() {
           />
         </div>
       </div>
+
+      <LeadCommunicationPanel
+        leadId={lead.id}
+        leadName={lead.name}
+        phone={lead.phone}
+        organizationName={
+          user?.organizationName ??
+          ""
+        }
+        counselorName={
+          user?.name ??
+          ""
+        }
+      />
 
       <Card>
         <CardContent className="p-4 sm:p-6">

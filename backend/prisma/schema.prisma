@@ -66,12 +66,47 @@ enum LeadStage {
   LOST
 }
 
+enum CommunicationChannel {
+  WHATSAPP
+  VOICE
+}
+
+enum CommunicationDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum CommunicationStatus {
+  QUEUED
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+enum CommunicationProviderType {
+  MOCK
+  META
+  TWILIO
+  EXOTEL
+}
+
+enum MessageTemplateCategory {
+  WELCOME
+  FOLLOW_UP
+  DOCUMENT
+  PAYMENT
+  ADMISSION
+  CUSTOM
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
   slug String @unique
   plan Plan   @default(FREE)
-  
+
   isActive Boolean @default(true)
 
   users User[]
@@ -87,6 +122,12 @@ model Organization {
   activities LeadActivity[]
 
   documents LeadDocument[]
+
+  communicationProviders CommunicationProvider[]
+
+  communicationLogs CommunicationLog[]
+
+  messageTemplates MessageTemplate[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -123,6 +164,10 @@ model User {
 
   activities LeadActivity[]
 
+  communicationLogs CommunicationLog[]
+
+  createdMessageTemplates MessageTemplate[]
+
   organization Organization? @relation(fields: [organizationId], references: [id])
 }
 
@@ -152,6 +197,8 @@ model Lead {
   activities LeadActivity[]
 
   documents LeadDocument[]
+
+  communicationLogs CommunicationLog[]
 
   organization Organization @relation(fields: [organizationId], references: [id])
 
@@ -265,4 +312,119 @@ model LeadDocument {
 
   organization Organization @relation(fields: [organizationId], references: [id])
   lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+}
+
+model CommunicationProvider {
+  id String @id @default(uuid())
+
+  organizationId String
+
+  /// Display name shown inside NEXORA.
+  name String
+
+  channel CommunicationChannel
+
+  provider CommunicationProviderType
+
+  isDefault Boolean @default(false)
+
+  isActive Boolean @default(true)
+
+  /// Encrypted provider credentials.
+  /// JSON values must be encrypted before being stored.
+  encryptedConfig Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  communicationLogs CommunicationLog[]
+
+  @@unique([organizationId, channel, provider, name])
+  @@index([organizationId])
+  @@index([organizationId, channel])
+  @@index([organizationId, channel, isActive])
+}
+
+model CommunicationLog {
+  id String @id @default(uuid())
+
+  organizationId String
+  leadId         String?
+  userId         String?
+  providerId     String?
+
+  channel   CommunicationChannel
+  direction CommunicationDirection    @default(OUTBOUND)
+  status    CommunicationStatus       @default(QUEUED)
+  provider  CommunicationProviderType
+
+  providerReference String?
+
+  /// Message body or a short call-related description.
+  /// Never store provider credentials or sensitive configuration here.
+  content String?
+
+  /// Provider-specific metadata such as template name, recipient number,
+  /// call duration, or provider event details.
+  metadata Json?
+
+  errorMessage String?
+
+  sentAt      DateTime?
+  deliveredAt DateTime?
+  failedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  communicationProvider CommunicationProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([leadId])
+  @@index([userId])
+  @@index([status])
+  @@index([channel])
+  @@index([createdAt])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, channel, status])
+  @@index([organizationId, leadId, createdAt])
+}
+
+model MessageTemplate {
+  id String @id @default(uuid())
+
+  organizationId String
+  createdById    String
+
+  name String
+
+  category MessageTemplateCategory
+
+  channel CommunicationChannel @default(WHATSAPP)
+
+  /// Message body containing supported variables such as {{leadName}}.
+  content String
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@index([organizationId, channel, isActive])
+  @@index([organizationId, category])
+  @@index([createdById])
 }

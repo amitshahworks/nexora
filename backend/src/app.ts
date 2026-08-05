@@ -20,6 +20,8 @@ import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 import notificationRoutes from "./modules/notification/notification.routes";
 import documentRoutes from "./modules/document/document.routes";
 import platformDashboardRoutes from "./modules/platform-dashboard/platform-dashboard.routes";
+import communicationRoutes from "./modules/communication/communication.routes";
+import messageTemplateRoutes from "./modules/message-template/message-template.routes";
 
 const app = express();
 
@@ -127,6 +129,8 @@ app.use("/api/followups", followUpRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/platform-dashboard", platformDashboardRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/communications", communicationRoutes);
+app.use("/api/message-templates", messageTemplateRoutes);
 
 /**
  * Global error handler.
