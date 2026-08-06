@@ -101,6 +101,29 @@ enum MessageTemplateCategory {
   CUSTOM
 }
 
+enum AutomationTrigger {
+  LEAD_CREATED
+  LEAD_ASSIGNED
+  LEAD_STAGE_CHANGED
+  LEAD_STATUS_CHANGED
+  FOLLOWUP_CREATED
+  FOLLOWUP_DUE
+  FOLLOWUP_OVERDUE
+  DOCUMENT_UPLOADED
+  ADMISSION_COMPLETED
+}
+
+enum AutomationActionType {
+  SEND_WHATSAPP_TEMPLATE
+}
+
+enum AutomationExecutionStatus {
+  PROCESSING
+  COMPLETED
+  SKIPPED
+  FAILED
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
@@ -128,6 +151,9 @@ model Organization {
   communicationLogs CommunicationLog[]
 
   messageTemplates MessageTemplate[]
+
+  automationRules      AutomationRule[]
+  automationExecutions AutomationExecution[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -168,6 +194,8 @@ model User {
 
   createdMessageTemplates MessageTemplate[]
 
+  createdAutomationRules AutomationRule[]
+
   organization Organization? @relation(fields: [organizationId], references: [id])
 }
 
@@ -199,6 +227,8 @@ model Lead {
   documents LeadDocument[]
 
   communicationLogs CommunicationLog[]
+
+  automationExecutions AutomationExecution[]
 
   organization Organization @relation(fields: [organizationId], references: [id])
 
@@ -379,6 +409,8 @@ model CommunicationLog {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  automationExecutions AutomationExecution[]
+
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
@@ -418,6 +450,8 @@ model MessageTemplate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  automationRules AutomationRule[]
+
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
@@ -427,4 +461,87 @@ model MessageTemplate {
   @@index([organizationId, channel, isActive])
   @@index([organizationId, category])
   @@index([createdById])
+}
+
+model AutomationRule {
+  id String @id @default(uuid())
+
+  organizationId String
+  createdById    String
+  templateId     String?
+
+  name        String
+  description String?
+
+  trigger    AutomationTrigger
+  actionType AutomationActionType @default(SEND_WHATSAPP_TEMPLATE)
+
+  /// Future action-specific configuration.
+  ///
+  /// The initial SEND_WHATSAPP_TEMPLATE action uses templateId directly.
+  /// Later actions may store settings such as call agent, notification data,
+  /// retry policy, or delayed execution options in this field.
+  actionConfig Json?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  template MessageTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  executions AutomationExecution[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@index([organizationId, trigger, isActive])
+  @@index([organizationId, actionType, isActive])
+  @@index([templateId])
+  @@index([createdById])
+}
+
+model AutomationExecution {
+  id String @id @default(uuid())
+
+  organizationId String
+  automationRuleId String
+  leadId          String?
+  communicationLogId String?
+
+  trigger AutomationTrigger
+
+  status AutomationExecutionStatus @default(PROCESSING)
+
+  /// Business-event context captured when the automation was triggered.
+  input Json?
+
+  /// Result information returned by the executed action.
+  output Json?
+
+  errorMessage String?
+
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  automationRule AutomationRule @relation(fields: [automationRuleId], references: [id], onDelete: Cascade)
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  communicationLog CommunicationLog? @relation(fields: [communicationLogId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([automationRuleId])
+  @@index([leadId])
+  @@index([communicationLogId])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, trigger, createdAt])
 }
