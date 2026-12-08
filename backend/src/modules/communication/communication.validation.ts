@@ -54,4 +54,6 @@ export const updateCallOutcomeSchema = z.object({
   scheduleFollowUp: z.boolean().optional(),
   followUpScheduledAt: z.string().datetime().optional(),
   updateStage: z.nativeEnum(LeadStage).optional(),
+  sendWhatsAppFollowUp: z.boolean().optional(),
+  whatsAppMessage: z.string().trim().max(2000).optional(),
 });

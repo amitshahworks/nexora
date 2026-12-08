@@ -7,6 +7,7 @@
  * directly.
  */
 
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   ActivityType,
   CommunicationChannel,
@@ -19,7 +20,16 @@ import {
   Prisma,
   Role,
 } from "@prisma/client";
-import { generateAiAdmissionCallPlan } from "./ai-calling.service";
+import {
+  type ConversationTurnEntry,
+  generateAiAdmissionCallPlan,
+  generateAiConversationTurn,
+  summarizeAiConversation,
+} from "./ai-calling.service";
+import {
+  buildTwilioGatherTwiml,
+  buildTwilioHangupTwiml,
+} from "./providers/twilio-communication.provider";
 
 import {
   prisma,
@@ -42,6 +52,47 @@ import {
   findAccessibleLeadOrThrow,
   LeadAccessContext,
 } from "../lead/lead.helper";
+
+function resolvePublicBackendUrl(): string | undefined {
+  const configured =
+    process.env.BACKEND_PUBLIC_URL?.trim() ||
+    process.env.RENDER_EXTERNAL_URL?.trim();
+  return configured ? configured.replace(/\/+$/, "") : undefined;
+}
+
+function getVoiceCallbackSecret(): string {
+  const secret =
+    process.env.TWILIO_WEBHOOK_SECRET?.trim() ||
+    process.env.COMMUNICATION_ENCRYPTION_KEY?.trim() ||
+    process.env.JWT_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new AppError("Voice callback signing secret is not configured", 500);
+  }
+  return "nexora-dev-voice-callback-secret";
+}
+
+export function signVoiceCallbackToken(
+  logId: string,
+  organizationId: string
+): string {
+  return createHmac("sha256", getVoiceCallbackSecret())
+    .update(`${logId}:${organizationId}`)
+    .digest("hex");
+}
+
+export function verifyVoiceCallbackToken(
+  logId: string,
+  organizationId: string,
+  providedSig: string | undefined
+): boolean {
+  if (!providedSig) return false;
+  const expected = signVoiceCallbackToken(logId, organizationId);
+  const actualBuf = Buffer.from(providedSig, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(actualBuf, expectedBuf);
+}
 
 interface BaseCommunicationInput {
   organizationId: string;
@@ -260,6 +311,14 @@ export class CommunicationService {
       config: providerConfig,
     });
 
+    const initialConversation: ConversationTurnEntry[] = [
+      {
+        speaker: "AI",
+        text: aiPlan.openingGreeting,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+
     const log =
       await this.createCommunicationLog({
         organizationId:
@@ -292,13 +351,15 @@ export class CommunicationService {
           suggestedFollowUpAction: aiPlan.suggestedFollowUpAction,
           recommendedStage: aiPlan.recommendedStage,
           leadStageAtCall: lead.stage,
+          turnCount: 1,
+          conversationHistory: initialConversation,
           admissionContext: {
             source: lead.source,
             status: lead.status,
             recentNotesCount:
               (lead.notes ? 1 : 0) + lead.LeadNotes.length,
           },
-        },
+        } as unknown as Prisma.InputJsonValue,
       });
 
     try {
@@ -318,10 +379,27 @@ export class CommunicationService {
           provider.provider
         );
 
+      const publicBaseUrl = resolvePublicBackendUrl();
+      const callbackSig = signVoiceCallbackToken(log.id, input.organizationId);
+      const twoWayVoiceUrl =
+        provider.provider === CommunicationProviderType.TWILIO && publicBaseUrl
+          ? `${publicBaseUrl}/api/communications/voice/twiml?logId=${encodeURIComponent(
+              log.id
+            )}&sig=${encodeURIComponent(callbackSig)}`
+          : undefined;
+      const statusCallbackUrl =
+        provider.provider === CommunicationProviderType.TWILIO && publicBaseUrl
+          ? `${publicBaseUrl}/api/communications/webhooks/twilio?logId=${encodeURIComponent(
+              log.id
+            )}&sig=${encodeURIComponent(callbackSig)}`
+          : undefined;
+
       const result =
         await adapter.initiateCall({
           to: lead.phone,
           purpose: aiPlan.script,
+          twimlUrl: twoWayVoiceUrl,
+          statusCallbackUrl,
           config: providerConfig,
         });
 
@@ -339,6 +417,9 @@ export class CommunicationService {
           aiPowered: true,
           aiProvider: aiPlan.aiProvider,
           aiSimulated: aiPlan.aiSimulated,
+          twoWayVoiceConfigured: Boolean(
+            twoWayVoiceUrl || providerConfig?.twimlUrl || process.env.TWILIO_VOICE_TWIML_URL
+          ),
         },
       });
 
@@ -655,6 +736,349 @@ async getLeadCommunicationLogs(
   }
 
   /**
+   * Handles each interactive Twilio Voice <Gather input="speech"> turn cleanly.
+   */
+  async handleTwilioVoiceTurn(input: {
+    logId: string;
+    sig?: string;
+    speechResult?: string;
+    digits?: string;
+    callSid?: string;
+  }): Promise<string> {
+    const log = await prisma.communicationLog.findUnique({
+      where: { id: input.logId },
+      include: {
+        organization: { select: { id: true, name: true } },
+        user: { select: { id: true, name: true } },
+        communicationProvider: { select: { encryptedConfig: true } },
+        lead: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            status: true,
+            stage: true,
+            assignedToId: true,
+            notes: true,
+            LeadNotes: {
+              orderBy: { createdAt: "desc" },
+              take: 3,
+              select: { note: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!log || !log.leadId || !log.lead) {
+      throw new AppError("Voice communication log not found", 404);
+    }
+
+    if (!verifyVoiceCallbackToken(log.id, log.organizationId, input.sig)) {
+      throw new AppError("Unauthorized voice callback", 401);
+    }
+
+    const publicBaseUrl = resolvePublicBackendUrl();
+    const sig = input.sig!;
+    const actionUrl = `${publicBaseUrl ?? ""}/api/communications/voice/twiml?logId=${encodeURIComponent(
+      log.id
+    )}&sig=${encodeURIComponent(sig)}`;
+
+    const existingMetadata =
+      log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+        ? (log.metadata as Record<string, unknown>)
+        : {};
+
+    const history: ConversationTurnEntry[] = Array.isArray(
+      existingMetadata.conversationHistory
+    )
+      ? (existingMetadata.conversationHistory as ConversationTurnEntry[])
+      : [];
+
+    const studentSpeech = input.speechResult?.trim() || input.digits?.trim() || "";
+
+    // Initial answered turn: speak opening AI admission greeting and gather student's reply.
+    if (!studentSpeech) {
+      const greeting =
+        typeof existingMetadata.aiOpeningGreeting === "string" &&
+        existingMetadata.aiOpeningGreeting.trim()
+          ? existingMetadata.aiOpeningGreeting.trim()
+          : `Hello ${log.lead.name}, this is the AI Admissions Assistant from ${log.organization.name}.`;
+      const prompt = `${greeting} I am calling regarding ${
+        log.content || "your admission enquiry"
+      }. How can I help you with your application or fee details today?`;
+
+      return buildTwilioGatherTwiml({
+        promptText: prompt,
+        actionUrl,
+      });
+    }
+
+    const providerConfig = decryptProviderConfig(
+      log.communicationProvider?.encryptedConfig
+    );
+    const nextHistory: ConversationTurnEntry[] = [
+      ...history,
+      {
+        speaker: "STUDENT",
+        text: studentSpeech,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+    const currentTurn =
+      typeof existingMetadata.turnCount === "number"
+        ? existingMetadata.turnCount + 1
+        : nextHistory.length;
+
+    const turnResult = await generateAiConversationTurn({
+      leadName: log.lead.name,
+      leadStatus: log.lead.status,
+      leadStage: log.lead.stage,
+      recentNotes: [
+        ...(log.lead.notes ? [log.lead.notes] : []),
+        ...log.lead.LeadNotes.map((n) => n.note),
+      ],
+      organizationName: log.organization.name,
+      counselorName: log.user?.name ?? "Admissions Counselor",
+      purpose: log.content || "Admission enquiry & counseling",
+      studentSpeech,
+      conversationHistory: nextHistory,
+      turnCount: currentTurn,
+      config: providerConfig,
+    });
+
+    const updatedHistory: ConversationTurnEntry[] = [
+      ...nextHistory,
+      {
+        speaker: "AI",
+        text: turnResult.replyText,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+
+    const shouldEnd = turnResult.shouldEndCall || currentTurn >= 6;
+
+    await prisma.communicationLog.update({
+      where: { id: log.id },
+      data: {
+        ...(input.callSid && !log.providerReference
+          ? { providerReference: input.callSid }
+          : {}),
+        metadata: {
+          ...existingMetadata,
+          aiProvider: turnResult.aiProvider,
+          aiSimulated: turnResult.aiSimulated,
+          turnCount: currentTurn,
+          conversationHistory: updatedHistory,
+          aiSummary: turnResult.summary,
+        } as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    if (shouldEnd) {
+      const actingUserId = log.lead.assignedToId ?? log.userId;
+      if (actingUserId) {
+        await this.applyOutcomeToCrm({
+          organizationId: log.organizationId,
+          actingUserId,
+          logId: log.id,
+          leadId: log.leadId,
+          currentLeadStage: log.lead.stage,
+          assignedUserId: actingUserId,
+          outcome: turnResult.detectedOutcome,
+          notes: turnResult.summary,
+          scheduleFollowUp: turnResult.scheduleFollowUp,
+          followUpTitle: turnResult.followUpTitle,
+          followUpScheduledAt: new Date(
+            Date.now() + turnResult.followUpOffsetHours * 60 * 60 * 1000
+          ).toISOString(),
+          updateStage: turnResult.recommendedStage,
+          sendWhatsAppFollowUp: turnResult.sendWhatsAppFollowUp,
+          whatsAppMessage: turnResult.whatsAppFollowUpMessage,
+          existingMetadata: {
+            ...existingMetadata,
+            aiProvider: turnResult.aiProvider,
+            aiSimulated: turnResult.aiSimulated,
+            turnCount: currentTurn,
+            conversationHistory: updatedHistory,
+            aiSummary: turnResult.summary,
+          },
+          deliveredAt: log.deliveredAt,
+          failedAt: log.failedAt,
+        });
+      }
+
+      return buildTwilioHangupTwiml(turnResult.replyText);
+    }
+
+    return buildTwilioGatherTwiml({
+      promptText: turnResult.replyText,
+      actionUrl,
+    });
+  }
+
+  /**
+   * Shared CRM outcome reconciliation for manual updates, two-way AI call end,
+   * and external provider webhooks.
+   */
+  private async applyOutcomeToCrm(input: {
+    organizationId: string;
+    actingUserId: string;
+    logId: string;
+    leadId: string;
+    currentLeadStage: LeadStage;
+    assignedUserId: string;
+    outcome: string;
+    notes?: string;
+    durationSeconds?: number;
+    scheduleFollowUp?: boolean;
+    followUpTitle?: string;
+    followUpScheduledAt?: string;
+    updateStage?: LeadStage;
+    sendWhatsAppFollowUp?: boolean;
+    whatsAppMessage?: string;
+    existingMetadata: Record<string, unknown>;
+    deliveredAt: Date | null;
+    failedAt: Date | null;
+  }) {
+    const terminalStatus =
+      input.outcome === "NO_ANSWER" || input.outcome === "BUSY"
+        ? CommunicationStatus.FAILED
+        : CommunicationStatus.DELIVERED;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      let followUpId: string | undefined;
+
+      if (input.scheduleFollowUp || input.followUpScheduledAt) {
+        const scheduledDate = input.followUpScheduledAt
+          ? new Date(input.followUpScheduledAt)
+          : new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const followUpTitle =
+          input.followUpTitle?.trim() ||
+          `AI Call Follow-up (${input.outcome.replace(/_/g, " ")})`;
+        const followUpNotes =
+          input.notes?.trim() ||
+          `Scheduled automatically after AI admission call (${input.outcome.replace(/_/g, " ")})`;
+
+        const followUp = await tx.followUp.create({
+          data: {
+            organizationId: input.organizationId,
+            leadId: input.leadId,
+            userId: input.assignedUserId,
+            dueDate: scheduledDate,
+            title: followUpTitle,
+            notes: followUpNotes,
+            status: FollowUpStatus.PENDING,
+          },
+          select: { id: true },
+        });
+        followUpId = followUp.id;
+
+        await tx.leadActivity.create({
+          data: {
+            organizationId: input.organizationId,
+            leadId: input.leadId,
+            userId: input.actingUserId,
+            type: ActivityType.UPDATED,
+            message: `Follow-up scheduled from AI call outcome: ${followUpNotes}`,
+          },
+        });
+      }
+
+      if (input.updateStage && input.updateStage !== input.currentLeadStage) {
+        const syncedStatus =
+          input.updateStage === LeadStage.ADMISSION_DONE
+            ? LeadStatus.ADMISSION_DONE
+            : input.updateStage === LeadStage.LOST
+              ? LeadStatus.LOST
+              : undefined;
+
+        await tx.lead.update({
+          where: { id: input.leadId },
+          data: {
+            stage: input.updateStage,
+            ...(syncedStatus ? { status: syncedStatus } : {}),
+          },
+        });
+
+        await tx.leadActivity.create({
+          data: {
+            organizationId: input.organizationId,
+            leadId: input.leadId,
+            userId: input.actingUserId,
+            type: ActivityType.STATUS_CHANGED,
+            message: `Lead stage moved to ${input.updateStage} after AI call (${input.outcome})`,
+          },
+        });
+      }
+
+      await tx.leadActivity.create({
+        data: {
+          organizationId: input.organizationId,
+          leadId: input.leadId,
+          userId: input.actingUserId,
+          type: ActivityType.UPDATED,
+          message: input.notes?.trim()
+            ? `Call outcome recorded: ${input.outcome} — ${input.notes.trim()}`
+            : `Call outcome recorded: ${input.outcome}`,
+        },
+      });
+
+      return tx.communicationLog.update({
+        where: { id: input.logId },
+        data: {
+          status: terminalStatus,
+          deliveredAt:
+            terminalStatus === CommunicationStatus.DELIVERED
+              ? new Date()
+              : input.deliveredAt,
+          failedAt:
+            terminalStatus === CommunicationStatus.FAILED
+              ? new Date()
+              : input.failedAt,
+          metadata: {
+            ...input.existingMetadata,
+            outcome: input.outcome,
+            ...(input.notes !== undefined ? { outcomeNotes: input.notes } : {}),
+            ...(input.durationSeconds !== undefined
+              ? { durationSeconds: input.durationSeconds }
+              : {}),
+            ...(followUpId ? { followUpId } : {}),
+            ...(input.updateStage ? { updatedStage: input.updateStage } : {}),
+          } as Prisma.InputJsonValue,
+        },
+        include: {
+          user: { select: { id: true, name: true, role: true } },
+          communicationProvider: {
+            select: { id: true, name: true, provider: true, channel: true },
+          },
+        },
+      });
+    });
+
+    if (input.sendWhatsAppFollowUp) {
+      try {
+        const defaultFollowUpText =
+          input.whatsAppMessage?.trim() ||
+          `Hello, thank you for your time on the admissions call (${input.outcome.replace(
+            /_/g,
+            " "
+          )}). ${input.notes?.trim() ? input.notes.trim() : "Our counselor will keep you updated with the next steps."}`;
+        await this.sendWhatsAppMessage({
+          organizationId: input.organizationId,
+          leadId: input.leadId,
+          userId: input.actingUserId,
+          content: defaultFollowUpText,
+        });
+      } catch {
+        // Do not fail call outcome recording if WhatsApp provider is not configured.
+      }
+    }
+
+    return updated;
+  }
+
+  /**
    * Records a voice call outcome on an existing communication log.
    */
   async updateCallOutcome(
@@ -667,6 +1091,8 @@ async getLeadCommunicationLogs(
       scheduleFollowUp?: boolean;
       followUpScheduledAt?: string;
       updateStage?: LeadStage;
+      sendWhatsAppFollowUp?: boolean;
+      whatsAppMessage?: string;
     }
   ) {
     if (context.role !== Role.ADMIN && context.role !== Role.COUNSELOR) {
@@ -697,123 +1123,43 @@ async getLeadCommunicationLogs(
       throw new AppError("Voice communication log not found", 404);
     }
 
-    const leadId = log.leadId;
-    const currentLeadStage = log.lead.stage;
-    const assignedUserId = log.lead.assignedToId ?? context.userId;
-
     const existingMetadata =
       log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
         ? (log.metadata as Record<string, unknown>)
         : {};
 
-    const terminalStatus =
-      input.outcome === "NO_ANSWER" || input.outcome === "BUSY"
-        ? CommunicationStatus.FAILED
-        : CommunicationStatus.DELIVERED;
-
-    return prisma.$transaction(async (tx) => {
-      let followUpId: string | undefined;
-
-      if (input.scheduleFollowUp || input.followUpScheduledAt) {
-        const scheduledDate = input.followUpScheduledAt
-          ? new Date(input.followUpScheduledAt)
-          : new Date(Date.now() + 24 * 60 * 60 * 1000);
-        const followUpTitle = `AI Call Follow-up (${input.outcome.replace(/_/g, " ")})`;
-        const followUpNotes =
-          input.notes?.trim() ||
-          `Scheduled automatically after AI admission call (${input.outcome.replace(/_/g, " ")})`;
-
-        const followUp = await tx.followUp.create({
-          data: {
-            organizationId: context.organizationId,
-            leadId,
-            userId: assignedUserId,
-            dueDate: scheduledDate,
-            title: followUpTitle,
-            notes: followUpNotes,
-            status: FollowUpStatus.PENDING,
-          },
-          select: { id: true },
-        });
-        followUpId = followUp.id;
-
-        await tx.leadActivity.create({
-          data: {
-            organizationId: context.organizationId,
-            leadId,
-            userId: context.userId,
-            type: ActivityType.UPDATED,
-            message: `Follow-up scheduled from AI call outcome: ${followUpNotes}`,
-          },
-        });
-      }
-
-      if (input.updateStage && input.updateStage !== currentLeadStage) {
-        const syncedStatus =
-          input.updateStage === LeadStage.ADMISSION_DONE
-            ? LeadStatus.ADMISSION_DONE
-            : input.updateStage === LeadStage.LOST
-              ? LeadStatus.LOST
-              : undefined;
-
-        await tx.lead.update({
-          where: { id: leadId },
-          data: {
-            stage: input.updateStage,
-            ...(syncedStatus ? { status: syncedStatus } : {}),
-          },
-        });
-
-        await tx.leadActivity.create({
-          data: {
-            organizationId: context.organizationId,
-            leadId,
-            userId: context.userId,
-            type: ActivityType.STATUS_CHANGED,
-            message: `Lead stage moved to ${input.updateStage} after AI call (${input.outcome})`,
-          },
-        });
-      }
-
-      await tx.leadActivity.create({
-        data: {
-          organizationId: context.organizationId,
-          leadId,
-          userId: context.userId,
-          type: ActivityType.UPDATED,
-          message: input.notes?.trim()
-            ? `Call outcome recorded: ${input.outcome} — ${input.notes.trim()}`
-            : `Call outcome recorded: ${input.outcome}`,
-        },
-      });
-
-      return tx.communicationLog.update({
-        where: { id: log.id },
-        data: {
-          status: terminalStatus,
-          deliveredAt:
-            terminalStatus === CommunicationStatus.DELIVERED ? new Date() : log.deliveredAt,
-          failedAt:
-            terminalStatus === CommunicationStatus.FAILED ? new Date() : log.failedAt,
-          metadata: {
-            ...existingMetadata,
-            outcome: input.outcome,
-            ...(input.notes !== undefined ? { outcomeNotes: input.notes } : {}),
-            ...(input.durationSeconds !== undefined
-              ? { durationSeconds: input.durationSeconds }
-              : {}),
-            ...(followUpId ? { followUpId } : {}),
-            ...(input.updateStage ? { updatedStage: input.updateStage } : {}),
-          } as Prisma.InputJsonValue,
-        },
-        include: {
-          user: { select: { id: true, name: true, role: true } },
-          communicationProvider: {
-            select: { id: true, name: true, provider: true, channel: true },
-          },
-        },
-      });
+    return this.applyOutcomeToCrm({
+      organizationId: context.organizationId,
+      actingUserId: context.userId,
+      logId: log.id,
+      leadId: log.leadId,
+      currentLeadStage: log.lead.stage,
+      assignedUserId: log.lead.assignedToId ?? context.userId,
+      outcome: input.outcome,
+      notes: input.notes,
+      durationSeconds: input.durationSeconds,
+      scheduleFollowUp: input.scheduleFollowUp,
+      followUpScheduledAt: input.followUpScheduledAt,
+      updateStage: input.updateStage,
+      sendWhatsAppFollowUp: input.sendWhatsAppFollowUp,
+      whatsAppMessage: input.whatsAppMessage,
+      existingMetadata,
+      deliveredAt: log.deliveredAt,
+      failedAt: log.failedAt,
     });
+  }
+
+  /**
+   * Checks signed callback parameters for Twilio webhooks tied to a call log.
+   */
+  async verifyTwilioSignedCallback(logId: string, sig: string | undefined): Promise<boolean> {
+    if (!logId || !sig) return false;
+    const log = await prisma.communicationLog.findUnique({
+      where: { id: logId },
+      select: { id: true, organizationId: true },
+    });
+    if (!log) return false;
+    return verifyVoiceCallbackToken(log.id, log.organizationId, sig);
   }
 
   /**
@@ -822,14 +1168,22 @@ async getLeadCommunicationLogs(
   async handleWebhookStatusUpdate(input: {
     provider: CommunicationProviderType;
     providerReference: string;
+    logId?: string;
     status: CommunicationStatus;
     errorMessage?: string;
     metadata?: Record<string, unknown>;
   }) {
     const log = await prisma.communicationLog.findFirst({
-      where: {
-        provider: input.provider,
-        providerReference: input.providerReference,
+      where: input.logId
+        ? { id: input.logId, provider: input.provider }
+        : {
+            provider: input.provider,
+            providerReference: input.providerReference,
+          },
+      include: {
+        organization: { select: { name: true } },
+        communicationProvider: { select: { encryptedConfig: true } },
+        lead: { select: { id: true, name: true, stage: true, assignedToId: true } },
       },
     });
 
@@ -841,6 +1195,90 @@ async getLeadCommunicationLogs(
       log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
         ? (log.metadata as Record<string, unknown>)
         : {};
+
+    const webhookRawStatus =
+      typeof input.metadata?.webhookStatus === "string"
+        ? input.metadata.webhookStatus.toLowerCase()
+        : "";
+
+    // If a Twilio VOICE call completes or fails without a recorded outcome yet,
+    // reconcile conversation summary / missed-call follow-up automatically into CRM.
+    if (
+      log.channel === CommunicationChannel.VOICE &&
+      log.leadId &&
+      log.lead &&
+      !existingMetadata.outcome &&
+      (webhookRawStatus === "completed" ||
+        webhookRawStatus === "no-answer" ||
+        webhookRawStatus === "busy" ||
+        webhookRawStatus === "failed")
+    ) {
+      const actingUserId = log.lead.assignedToId ?? log.userId;
+      if (actingUserId) {
+        if (webhookRawStatus === "completed") {
+          const history: ConversationTurnEntry[] = Array.isArray(
+            existingMetadata.conversationHistory
+          )
+            ? (existingMetadata.conversationHistory as ConversationTurnEntry[])
+            : [];
+          const summarized = await summarizeAiConversation({
+            leadName: log.lead.name,
+            leadStage: log.lead.stage,
+            organizationName: log.organization?.name ?? "NEXORA",
+            purpose: log.content || "Admission enquiry call",
+            conversationHistory: history,
+            config: decryptProviderConfig(
+              log.communicationProvider?.encryptedConfig
+            ),
+          });
+          return this.applyOutcomeToCrm({
+            organizationId: log.organizationId,
+            actingUserId,
+            logId: log.id,
+            leadId: log.leadId,
+            currentLeadStage: log.lead.stage,
+            assignedUserId: actingUserId,
+            outcome: summarized.detectedOutcome,
+            notes: summarized.summary,
+            durationSeconds:
+              typeof input.metadata?.durationSeconds === "number"
+                ? input.metadata.durationSeconds
+                : undefined,
+            scheduleFollowUp: summarized.scheduleFollowUp,
+            followUpTitle: summarized.followUpTitle,
+            updateStage: summarized.recommendedStage,
+            existingMetadata: {
+              ...existingMetadata,
+              ...(input.metadata ?? {}),
+              aiSummary: summarized.summary,
+            },
+            deliveredAt: log.deliveredAt,
+            failedAt: log.failedAt,
+          });
+        }
+
+        const missedOutcome =
+          webhookRawStatus === "busy" ? "BUSY" : "NO_ANSWER";
+        return this.applyOutcomeToCrm({
+          organizationId: log.organizationId,
+          actingUserId,
+          logId: log.id,
+          leadId: log.leadId,
+          currentLeadStage: log.lead.stage,
+          assignedUserId: actingUserId,
+          outcome: missedOutcome,
+          notes: `Call ended with status: ${webhookRawStatus}`,
+          scheduleFollowUp: true,
+          followUpTitle: `Retry missed admission call (${missedOutcome})`,
+          existingMetadata: {
+            ...existingMetadata,
+            ...(input.metadata ?? {}),
+          },
+          deliveredAt: log.deliveredAt,
+          failedAt: log.failedAt,
+        });
+      }
+    }
 
     const now = new Date();
     return prisma.communicationLog.update({

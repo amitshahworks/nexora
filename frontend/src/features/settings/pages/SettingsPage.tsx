@@ -586,25 +586,25 @@ export default function SettingsPage() {
               <>
                 <div>
                   <label className="text-sm font-medium">
-                    OpenAI API Key (optional, for live AI calling)
-                  </label>
-                  <Input
-                    type="password"
-                    value={aiOpenAiKey}
-                    onChange={(e) => setAiOpenAiKey(e.target.value)}
-                    placeholder="sk-... (optional)"
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium">
-                    Gemini API Key (optional, alternative AI provider)
+                    Gemini API Key (preferred for AI calling)
                   </label>
                   <Input
                     type="password"
                     value={aiGeminiKey}
                     onChange={(e) => setAiGeminiKey(e.target.value)}
                     placeholder="AIza... (optional)"
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">
+                    OpenAI API Key (optional fallback AI provider)
+                  </label>
+                  <Input
+                    type="password"
+                    value={aiOpenAiKey}
+                    onChange={(e) => setAiOpenAiKey(e.target.value)}
+                    placeholder="sk-... (optional)"
                     className="mt-1.5"
                   />
                 </div>

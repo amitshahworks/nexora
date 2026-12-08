@@ -96,6 +96,7 @@ export default function LeadCommunicationPanel({
       outcome,
       notes,
       scheduleFollowUp,
+      sendWhatsAppFollowUp,
     }: {
       logId: string;
       outcome:
@@ -108,11 +109,13 @@ export default function LeadCommunicationPanel({
         | "COMPLETED";
       notes?: string;
       scheduleFollowUp?: boolean;
+      sendWhatsAppFollowUp?: boolean;
     }) =>
       updateVoiceCallOutcome(logId, {
         outcome,
         ...(notes ? { notes } : {}),
         ...(scheduleFollowUp ? { scheduleFollowUp: true } : {}),
+        ...(sendWhatsAppFollowUp ? { sendWhatsAppFollowUp: true } : {}),
       }),
     onSuccess: (_data, variables) => {
       toast.success(
@@ -125,6 +128,7 @@ export default function LeadCommunicationPanel({
       });
       queryClient.invalidateQueries({ queryKey: ["lead", leadId] });
       queryClient.invalidateQueries({ queryKey: ["lead-timeline", leadId] });
+      queryClient.invalidateQueries({ queryKey: ["lead-activities", leadId] });
       queryClient.invalidateQueries({ queryKey: ["followups"] });
     },
     onError: (error) => {
@@ -451,12 +455,13 @@ export default function LeadCommunicationPanel({
                   log={log}
                   canRecordOutcome={canCommunicate}
                   outcomePending={outcomeMutation.isPending}
-                  onRecordOutcome={(outcome, notes, scheduleFollowUp) =>
+                  onRecordOutcome={(outcome, notes, scheduleFollowUp, sendWhatsAppFollowUp) =>
                     outcomeMutation.mutate({
                       logId: log.id,
                       outcome,
                       notes,
                       scheduleFollowUp,
+                      sendWhatsAppFollowUp,
                     })
                   }
                 />
@@ -483,7 +488,8 @@ interface TimelineItemProps {
       | "NOT_INTERESTED"
       | "COMPLETED",
     notes?: string,
-    scheduleFollowUp?: boolean
+    scheduleFollowUp?: boolean,
+    sendWhatsAppFollowUp?: boolean
   ) => void;
 }
 
@@ -497,6 +503,7 @@ function CommunicationTimelineItem({
   const isSimulated =
     log.provider === "MOCK" || log.metadata?.simulated === true;
   const isAiCall = !isWhatsApp && log.metadata?.aiPowered === true;
+  const twoWayVoiceConfigured = log.metadata?.twoWayVoiceConfigured === true;
   const aiProvider =
     typeof log.metadata?.aiProvider === "string"
       ? log.metadata.aiProvider
@@ -505,6 +512,21 @@ function CommunicationTimelineItem({
     typeof log.metadata?.aiScript === "string"
       ? log.metadata.aiScript
       : undefined;
+  const aiSummary =
+    typeof log.metadata?.aiSummary === "string"
+      ? log.metadata.aiSummary
+      : undefined;
+  const conversationHistory = Array.isArray(log.metadata?.conversationHistory)
+    ? log.metadata.conversationHistory.filter(
+        (turn): turn is { speaker: string; text: string } =>
+          Boolean(
+            turn &&
+              typeof turn === "object" &&
+              typeof (turn as Record<string, unknown>).speaker === "string" &&
+              typeof (turn as Record<string, unknown>).text === "string"
+          )
+      )
+    : [];
   const aiTalkingPoints = Array.isArray(log.metadata?.aiTalkingPoints)
     ? log.metadata.aiTalkingPoints.filter(
         (point): point is string => typeof point === "string"
@@ -515,6 +537,7 @@ function CommunicationTimelineItem({
       ? log.metadata.outcome
       : undefined;
   const [followUpOnOutcome, setFollowUpOnOutcome] = useState(false);
+  const [whatsAppOnOutcome, setWhatsAppOnOutcome] = useState(false);
   const [outcomeNotes, setOutcomeNotes] = useState("");
 
   return (
@@ -546,6 +569,11 @@ function CommunicationTimelineItem({
                   {aiProvider ?? "AI"}
                 </Badge>
               )}
+              {twoWayVoiceConfigured && (
+                <Badge variant="outline" className="text-[10px]">
+                  Two-way AI Voice
+                </Badge>
+              )}
               {isSimulated && (
                 <Badge variant="outline" className="text-[10px]">
                   Simulated (Mock)
@@ -561,11 +589,30 @@ function CommunicationTimelineItem({
             <p className="mt-1 break-words whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
               {log.content || "No communication details available."}
             </p>
+            {aiSummary && (
+              <p className="mt-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground">
+                <span className="font-medium">AI Call Summary: </span>
+                {aiSummary}
+              </p>
+            )}
             {aiScript && (
               <p className="mt-1.5 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground">AI Script: </span>
                 {aiScript}
               </p>
+            )}
+            {conversationHistory.length > 0 && (
+              <div className="mt-1.5 space-y-1 rounded-lg border border-border/60 bg-background/80 px-2.5 py-2 text-xs">
+                <p className="font-medium text-foreground">Conversation Transcript</p>
+                {conversationHistory.map((turn, idx) => (
+                  <p key={idx} className="text-muted-foreground">
+                    <span className="font-medium text-foreground">
+                      {turn.speaker}:{" "}
+                    </span>
+                    {turn.text}
+                  </p>
+                ))}
+              </div>
             )}
             {aiTalkingPoints.length > 0 && (
               <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
@@ -606,6 +653,14 @@ function CommunicationTimelineItem({
                 />
                 Create follow-up
               </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={whatsAppOnOutcome}
+                  onChange={(e) => setWhatsAppOnOutcome(e.target.checked)}
+                />
+                Send WhatsApp follow-up
+              </label>
               <Select
                 value={recordedOutcome ?? ""}
                 disabled={outcomePending}
@@ -620,7 +675,8 @@ function CommunicationTimelineItem({
                       | "NOT_INTERESTED"
                       | "COMPLETED",
                     outcomeNotes.trim() || undefined,
-                    followUpOnOutcome
+                    followUpOnOutcome,
+                    whatsAppOnOutcome
                   )
                 }
               >

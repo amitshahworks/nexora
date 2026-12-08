@@ -80,6 +80,7 @@ router.patch(
   communicationController.updateCallOutcome
 );
 
+router.post("/voice/twiml", communicationController.handleTwilioVoiceTurn);
 router.get("/webhooks/meta", communicationController.verifyMetaWebhook);
 router.post("/webhooks/meta", communicationController.handleMetaWebhook);
 router.post("/webhooks/twilio", communicationController.handleTwilioWebhook);

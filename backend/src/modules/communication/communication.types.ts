@@ -13,6 +13,8 @@ export interface SendMessageInput {
 export interface InitiateCallInput {
   to: string;
   purpose?: string;
+  twimlUrl?: string;
+  statusCallbackUrl?: string;
   config?: Record<string, unknown>;
 }
 

@@ -42,6 +42,9 @@ import LeadManagementCard
 import LeadOverviewCard
   from "../components/LeadOverviewCard";
 
+import AdmissionPaymentsCard
+  from "../components/AdmissionPaymentsCard";
+
 import {
   useLead,
 } from "../hooks/useLead";
@@ -163,6 +166,8 @@ export default function LeadDetailsPage() {
           ""
         }
       />
+
+      <AdmissionPaymentsCard leadId={lead.id} leadStage={lead.stage} />
 
       <Card>
         <CardContent className="p-4 sm:p-6">

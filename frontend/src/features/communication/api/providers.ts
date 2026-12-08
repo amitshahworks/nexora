@@ -68,6 +68,8 @@ export async function updateVoiceCallOutcome(
     scheduleFollowUp?: boolean;
     followUpScheduledAt?: string;
     updateStage?: string;
+    sendWhatsAppFollowUp?: boolean;
+    whatsAppMessage?: string;
   }
 ): Promise<CommunicationLog> {
   const res = await api.patch(`/communications/logs/${logId}/outcome`, data);

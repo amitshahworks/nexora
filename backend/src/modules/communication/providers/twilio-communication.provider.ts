@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { CommunicationStatus } from "@prisma/client";
 import type { CommunicationProviderAdapter } from "../communication-provider.interface";
 import type {
@@ -5,6 +6,69 @@ import type {
   InitiateCallInput,
   SendMessageInput,
 } from "../communication.types";
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function buildTwilioGatherTwiml(input: {
+  promptText: string;
+  actionUrl: string;
+  language?: string;
+}): string {
+  const safePrompt = escapeXml(input.promptText);
+  const safeAction = escapeXml(input.actionUrl);
+  const language = escapeXml(input.language || "en-IN");
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    "<Response>",
+    `  <Gather input="speech" speechTimeout="auto" language="${language}" action="${safeAction}" method="POST">`,
+    `    <Say>${safePrompt}</Say>`,
+    "  </Gather>",
+    "  <Say>We did not catch a response. Our admissions counselor will follow up with you shortly. Goodbye.</Say>",
+    "</Response>",
+  ].join("\n");
+}
+
+export function buildTwilioHangupTwiml(closingText: string): string {
+  const safeClosing = escapeXml(closingText);
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    "<Response>",
+    `  <Say>${safeClosing}</Say>`,
+    "  <Hangup/>",
+    "</Response>",
+  ].join("\n");
+}
+
+/**
+ * Validates Twilio webhook requests against X-Twilio-Signature using HMAC-SHA1.
+ */
+export function verifyTwilioRequestSignature(
+  authToken: string,
+  fullUrl: string,
+  params: Record<string, unknown>,
+  expectedSignature: string
+): boolean {
+  if (!authToken || !expectedSignature) return false;
+  const sortedKeys = Object.keys(params).sort();
+  let data = fullUrl;
+  for (const key of sortedKeys) {
+    const val = params[key];
+    data += key + (val === undefined || val === null ? "" : String(val));
+  }
+  const digest = createHmac("sha1", authToken).update(data).digest("base64");
+  const expectedBuf = Buffer.from(expectedSignature, "utf8");
+  const actualBuf = Buffer.from(digest, "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return timingSafeEqual(expectedBuf, actualBuf);
+}
 
 function normalizeWhatsAppAddress(phone: string): string {
   const cleaned = phone.trim().replace(/\s+/g, "");
@@ -98,27 +162,35 @@ export class TwilioCommunicationProvider implements CommunicationProviderAdapter
   async initiateCall(
     input: InitiateCallInput
   ): Promise<CommunicationProviderResult> {
-    const { accountSid, authToken, fromNumber, twimlUrl } = this.getCredentials(
-      input.config
-    );
+    const { accountSid, authToken, fromNumber, twimlUrl: configTwimlUrl } =
+      this.getCredentials(input.config);
     if (!accountSid || !authToken || !fromNumber) {
       throw new Error(
         "Twilio Voice credentials (accountSid, authToken, fromNumber) are not configured"
       );
     }
 
-    const params: Record<string, string> = {
+    const effectiveTwimlUrl = input.twimlUrl?.trim() || configTwimlUrl;
+    const form = new URLSearchParams({
       From: fromNumber,
       To: input.to.trim(),
-    };
-    if (twimlUrl) {
-      params.Url = twimlUrl;
+    });
+    if (effectiveTwimlUrl) {
+      form.append("Url", effectiveTwimlUrl);
+      form.append("Method", "POST");
     } else {
-      const safePurpose = (input.purpose || "Admission follow-up call").replace(
-        /[<>&"]/g,
-        ""
+      const safePurpose = escapeXml(
+        input.purpose || "Admission follow-up call"
       );
-      params.Twiml = `<Response><Say>${safePurpose}</Say></Response>`;
+      form.append("Twiml", `<Response><Say>${safePurpose}</Say></Response>`);
+    }
+
+    if (input.statusCallbackUrl?.trim()) {
+      form.append("StatusCallback", input.statusCallbackUrl.trim());
+      form.append("StatusCallbackMethod", "POST");
+      for (const evt of ["initiated", "ringing", "answered", "completed"]) {
+        form.append("StatusCallbackEvent", evt);
+      }
     }
 
     const authHeader = Buffer.from(`${accountSid}:${authToken}`).toString("base64");
@@ -130,7 +202,7 @@ export class TwilioCommunicationProvider implements CommunicationProviderAdapter
           Authorization: `Basic ${authHeader}`,
           "Content-Type": "application/x-www-form-urlencoded",
         },
-        body: new URLSearchParams(params).toString(),
+        body: form.toString(),
       }
     );
 

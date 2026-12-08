@@ -238,9 +238,43 @@ getLeadCommunicationLogs =
     return ApiResponse.success(res, { received: true });
   });
 
+  handleTwilioVoiceTurn = asyncHandler(async (req: Request, res: Response) => {
+    const logId =
+      typeof req.query.logId === "string" ? req.query.logId.trim() : "";
+    const sig = typeof req.query.sig === "string" ? req.query.sig.trim() : "";
+    if (!logId) {
+      throw new AppError("Missing call log identifier", 400);
+    }
+
+    const twiml = await this.communicationService.handleTwilioVoiceTurn({
+      logId,
+      sig,
+      speechResult:
+        typeof req.body?.SpeechResult === "string"
+          ? req.body.SpeechResult
+          : undefined,
+      digits: typeof req.body?.Digits === "string" ? req.body.Digits : undefined,
+      callSid:
+        typeof req.body?.CallSid === "string" ? req.body.CallSid : undefined,
+    });
+
+    res.set("Content-Type", "text/xml");
+    return res.status(200).send(twiml);
+  });
+
   handleTwilioWebhook = asyncHandler(async (req: Request, res: Response) => {
+    const logId =
+      typeof req.query.logId === "string" ? req.query.logId.trim() : undefined;
+    const sig =
+      typeof req.query.sig === "string" ? req.query.sig.trim() : undefined;
     const secret = process.env.TWILIO_WEBHOOK_SECRET?.trim();
-    if (!secret || req.headers["x-nexora-webhook-secret"] !== secret) {
+    const headerSecretMatches =
+      Boolean(secret) && req.headers["x-nexora-webhook-secret"] === secret;
+    const signedQueryMatches = logId
+      ? await this.communicationService.verifyTwilioSignedCallback(logId, sig)
+      : false;
+
+    if (!headerSecretMatches && !signedQueryMatches) {
       throw new AppError("Unauthorized webhook", 401);
     }
 
@@ -257,7 +291,7 @@ getLeadCommunicationLogs =
           ? req.body.CallStatus
           : "";
 
-    if (sid) {
+    if (sid || logId) {
       const lower = rawStatus.toLowerCase();
       const mappedStatus =
         lower === "delivered" || lower === "read" || lower === "completed"
@@ -274,7 +308,8 @@ getLeadCommunicationLogs =
 
       await this.communicationService.handleWebhookStatusUpdate({
         provider: CommunicationProviderType.TWILIO,
-        providerReference: sid,
+        providerReference: sid ?? "",
+        logId,
         status: mappedStatus,
         errorMessage:
           typeof req.body?.ErrorMessage === "string"

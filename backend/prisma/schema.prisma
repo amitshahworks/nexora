@@ -125,6 +125,23 @@ enum AutomationExecutionStatus {
   FAILED
 }
 
+enum AdmissionPaymentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  WAIVED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  ONLINE
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
@@ -155,6 +172,7 @@ model Organization {
 
   automationRules      AutomationRule[]
   automationExecutions AutomationExecution[]
+  admissionPayments    AdmissionPayment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -197,6 +215,8 @@ model User {
 
   createdAutomationRules AutomationRule[]
 
+  recordedPayments AdmissionPayment[]
+
   organization Organization? @relation(fields: [organizationId], references: [id])
 }
 
@@ -230,6 +250,8 @@ model Lead {
   communicationLogs CommunicationLog[]
 
   automationExecutions AutomationExecution[]
+
+  admissionPayments AdmissionPayment[]
 
   organization Organization @relation(fields: [organizationId], references: [id])
 
@@ -562,4 +584,31 @@ model AutomationExecution {
   @@index([communicationLogId])
   @@index([organizationId, status, createdAt])
   @@index([organizationId, trigger, createdAt])
+}
+
+model AdmissionPayment {
+  id String @id @default(uuid())
+
+  organizationId String
+  leadId         String
+  recordedById   String?
+
+  amount          Decimal                @db.Decimal(12, 2)
+  currency        String                 @default("INR")
+  status          AdmissionPaymentStatus @default(PENDING)
+  method          PaymentMethod          @default(UPI)
+  referenceNumber String?
+  notes           String?
+  paidAt          DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  recordedBy   User?        @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([organizationId, leadId, createdAt])
+  @@index([organizationId, status])
 }

@@ -13,6 +13,11 @@ import { FollowUpController } from "../followup/followup.controller";
 import { createFollowUpSchema } from "../followup/followup.validation";
 
 import { LeadController } from "./lead.controller";
+import { PaymentController } from "../payment/payment.controller";
+import {
+  createPaymentSchema,
+  updatePaymentSchema,
+} from "../payment/payment.validation";
 
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
@@ -36,6 +41,7 @@ const router = Router();
 
 const leadController = new LeadController();
 const followUpController = new FollowUpController();
+const paymentController = new PaymentController();
 
 /**
  * Read access for organization CRM leads.
@@ -184,6 +190,29 @@ router.patch(
   authorize(...LEAD_WRITE_ROLES),
   validate(updateLeadStageSchema),
   leadController.updateLeadStage
+);
+
+router.get(
+  "/:id/payments",
+  authMiddleware,
+  authorize(...LEAD_READ_ROLES),
+  paymentController.getLeadPayments
+);
+
+router.post(
+  "/:id/payments",
+  authMiddleware,
+  authorize(...LEAD_WRITE_ROLES),
+  validate(createPaymentSchema),
+  paymentController.createLeadPayment
+);
+
+router.patch(
+  "/:id/payments/:paymentId",
+  authMiddleware,
+  authorize(...LEAD_WRITE_ROLES),
+  validate(updatePaymentSchema),
+  paymentController.updateLeadPayment
 );
 
 export default router;

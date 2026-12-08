@@ -8,6 +8,7 @@ const { test } = require("node:test");
 
 const {
   ActivityType,
+  AdmissionPaymentStatus,
   AutomationActionType,
   AutomationExecutionStatus,
   AutomationTrigger,
@@ -17,6 +18,7 @@ const {
   FollowUpStatus,
   LeadStage,
   LeadStatus,
+  PaymentMethod,
   Role,
 } = require("@prisma/client");
 
@@ -30,7 +32,15 @@ const { FollowUpService } = require("../dist/src/modules/followup/followup.servi
 const { DocumentService } = require("../dist/src/modules/document/document.service.js");
 const { DashboardService } = require("../dist/src/modules/dashboard/dashboard.service.js");
 const { OrganizationService } = require("../dist/src/modules/organization/organization.service.js");
-const { CommunicationService } = require("../dist/src/modules/communication/communication.service.js");
+const {
+  CommunicationService,
+  signVoiceCallbackToken,
+} = require("../dist/src/modules/communication/communication.service.js");
+const {
+  generateAiAdmissionCallPlan,
+  generateAiConversationTurn,
+} = require("../dist/src/modules/communication/ai-calling.service.js");
+const { PaymentService } = require("../dist/src/modules/payment/payment.service.js");
 const { CommunicationProviderFactory } = require("../dist/src/modules/communication/communication-provider.factory.js");
 const {
   encryptProviderConfig,
@@ -952,4 +962,280 @@ test("Express HTTP stack enforces helmet, validation, role isolation, and webhoo
   });
   assert.equal(webhookPost.status, 200);
   assert.equal(webhookUpdatedStatus, CommunicationStatus.DELIVERED);
+});
+
+test("Gemini AI is preferred over OpenAI and generates two-way spoken conversation turns cleanly", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const calledUrls = [];
+  globalThis.fetch = async (url) => {
+    calledUrls.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    openingGreeting: "Hello Aarav from Gemini!",
+                    script: "Hello Aarav, calling about B.Tech CSE fees at Acme Academy.",
+                    talkingPoints: ["Confirm B.Tech interest", "Discuss fee deadline"],
+                    suggestedFollowUpAction: "Send WhatsApp fee summary",
+                    replyText:
+                      "Great to hear you are ready! I will send the fee receipt details on WhatsApp right away.",
+                    shouldEndCall: true,
+                    detectedOutcome: "INTERESTED",
+                    recommendedStage: "PAYMENT_PENDING",
+                    scheduleFollowUp: true,
+                    followUpTitle: "Confirm fee payment receipt",
+                    followUpOffsetHours: 12,
+                    sendWhatsAppFollowUp: true,
+                    whatsAppFollowUpMessage: "Hi Aarav, please find your fee link.",
+                    summary: "Applicant confirmed interest in proceeding to fee payment.",
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    };
+  };
+
+  const plan = await generateAiAdmissionCallPlan({
+    leadName: "Aarav",
+    leadStatus: LeadStatus.QUALIFIED,
+    leadStage: LeadStage.DOCUMENT_PENDING,
+    recentNotes: ["Verified marksheets"],
+    organizationName: "Acme Academy",
+    counselorName: "Rahul",
+    purpose: "Fee payment readiness check",
+    config: {
+      geminiApiKey: "fake-gemini-key",
+      openaiApiKey: "fake-openai-key",
+    },
+  });
+
+  assert.equal(plan.aiProvider, "GEMINI");
+  assert.equal(plan.aiSimulated, false);
+  assert.ok(calledUrls[0].includes("generativelanguage.googleapis.com"));
+  assert.equal(calledUrls.some((u) => u.includes("api.openai.com")), false);
+
+  const turn = await generateAiConversationTurn({
+    leadName: "Aarav",
+    leadStatus: LeadStatus.QUALIFIED,
+    leadStage: LeadStage.DOCUMENT_PENDING,
+    recentNotes: [],
+    organizationName: "Acme Academy",
+    counselorName: "Rahul",
+    purpose: "Fee payment readiness check",
+    studentSpeech: "Yes, I am ready to pay the admission fee today.",
+    conversationHistory: [{ speaker: "AI", text: plan.openingGreeting, timestamp: new Date().toISOString() }],
+    turnCount: 2,
+    config: {
+      geminiApiKey: "fake-gemini-key",
+      openaiApiKey: "fake-openai-key",
+    },
+  });
+
+  assert.equal(turn.aiProvider, "GEMINI");
+  assert.equal(turn.detectedOutcome, "INTERESTED");
+  assert.equal(turn.recommendedStage, LeadStage.PAYMENT_PENDING);
+  assert.equal(turn.shouldEndCall, true);
+  assert.equal(turn.scheduleFollowUp, true);
+  assert.equal(turn.sendWhatsAppFollowUp, true);
+});
+
+test("Twilio two-way /voice/twiml validates HMAC signature, handles <Gather>, and reconciles CRM + WhatsApp", async (t) => {
+  setJwtEnv(t);
+  process.env.BACKEND_PUBLIC_URL = "https://api.example.test";
+  t.after(() => {
+    delete process.env.BACKEND_PUBLIC_URL;
+  });
+
+  const validSig = signVoiceCallbackToken("voice-log-twiml", "org-a");
+
+  // 1. Missing/invalid signature rejects 401
+  stub(t, prisma.communicationLog, "findUnique", async () => ({
+    id: "voice-log-twiml",
+    organizationId: "org-a",
+    leadId: "lead-a",
+    userId: "counselor-a",
+    content: "Fee counseling",
+    deliveredAt: null,
+    failedAt: null,
+    metadata: {
+      aiOpeningGreeting: "Hello Student!",
+      conversationHistory: [{ speaker: "AI", text: "Hello Student!", timestamp: "2026-12-08T00:00:00.000Z" }],
+      turnCount: 1,
+    },
+    organization: { id: "org-a", name: "Acme Academy" },
+    user: { id: "counselor-a", name: "Counselor A" },
+    communicationProvider: { encryptedConfig: { simulated: true } },
+    lead: {
+      id: "lead-a",
+      name: "Student A",
+      phone: "+919999999999",
+      status: LeadStatus.CONTACTED,
+      stage: LeadStage.COUNSELLING,
+      assignedToId: "counselor-a",
+      notes: "B.Tech enquiry",
+      LeadNotes: [],
+    },
+  }));
+
+  const unauthorized = await invokeApp({
+    method: "POST",
+    url: `/api/communications/voice/twiml?logId=voice-log-twiml&sig=bad-sig`,
+  });
+  assert.equal(unauthorized.status, 401);
+
+  // 2. Initial turn without SpeechResult returns <Gather input="speech"> XML
+  const initialTurn = await invokeApp({
+    method: "POST",
+    url: `/api/communications/voice/twiml?logId=voice-log-twiml&sig=${validSig}`,
+    body: { CallSid: "CA123" },
+  });
+  assert.equal(initialTurn.status, 200);
+  assert.ok(String(initialTurn.body).includes("<Gather input=\"speech\""));
+  assert.ok(String(initialTurn.body).includes("Hello Student!"));
+
+  // 3. Spoken student response triggers CRM follow-up, activity, WhatsApp follow-up, and <Hangup/>
+  let createdFollowUpCount = 0;
+  let sentWhatsAppFollowUp = false;
+  stub(t, prisma, "$transaction", async (cb) =>
+    cb({
+      followUp: {
+        create: async () => {
+          createdFollowUpCount += 1;
+          return { id: "fu-twiml-1" };
+        },
+      },
+      lead: { update: async () => ({ id: "lead-a" }) },
+      leadActivity: { create: async () => ({ id: "act-twiml-1" }) },
+      communicationLog: {
+        update: async (args) => ({ id: args.where.id, ...args.data }),
+      },
+    })
+  );
+  stub(t, prisma.communicationLog, "update", async (args) => ({
+    id: args.where.id,
+    ...args.data,
+  }));
+  stub(t, prisma.organization, "findFirst", async () => ({ id: "org-a", name: "Acme Academy" }));
+  stub(t, prisma.user, "findFirst", async () => ({
+    id: "counselor-a",
+    name: "Counselor A",
+    role: Role.COUNSELOR,
+  }));
+  stub(t, prisma.lead, "findFirst", async () => ({
+    id: "lead-a",
+    name: "Student A",
+    phone: "+919999999999",
+    email: null,
+    source: "Website",
+    status: LeadStatus.CONTACTED,
+    stage: LeadStage.COUNSELLING,
+    assignedToId: "counselor-a",
+    notes: null,
+    LeadNotes: [],
+  }));
+  stub(t, prisma.communicationProvider, "findFirst", async () => ({
+    id: "prov-wa",
+    organizationId: "org-a",
+    name: "Mock WhatsApp",
+    channel: CommunicationChannel.WHATSAPP,
+    provider: CommunicationProviderType.MOCK,
+    isActive: true,
+    encryptedConfig: { simulated: true },
+  }));
+  stub(t, prisma.communicationLog, "create", async (args) => {
+    if (args.data.channel === CommunicationChannel.WHATSAPP) {
+      sentWhatsAppFollowUp = true;
+    }
+    return { id: "log-wa-1", ...args.data };
+  });
+
+  const spokenTurn = await invokeApp({
+    method: "POST",
+    url: `/api/communications/voice/twiml?logId=voice-log-twiml&sig=${validSig}`,
+    body: {
+      CallSid: "CA123",
+      SpeechResult: "Please call me back tomorrow evening on WhatsApp",
+    },
+  });
+  assert.equal(spokenTurn.status, 200);
+  assert.ok(String(spokenTurn.body).includes("<Hangup/>"));
+  assert.equal(createdFollowUpCount, 1);
+  assert.equal(sentWhatsAppFollowUp, true);
+});
+
+test("Admission PaymentService records payments, summarizes totals, advances stage, and enforces RBAC", async (t) => {
+  const paymentService = new PaymentService();
+
+  await assert.rejects(
+    paymentService.createLeadPayment(
+      { organizationId: "org-a", userId: "viewer-a", role: Role.VIEWER },
+      "lead-a",
+      { amount: 5000 }
+    ),
+    { statusCode: 403 }
+  );
+
+  stub(t, prisma.lead, "findFirst", async () => ({
+    id: "lead-a",
+    organizationId: "org-a",
+    stage: LeadStage.PAYMENT_PENDING,
+    status: LeadStatus.QUALIFIED,
+    assignedToId: "counselor-a",
+  }));
+
+  let updatedLeadStage = null;
+  stub(t, prisma, "$transaction", async (cb) =>
+    cb({
+      admissionPayment: {
+        create: async (args) => ({
+          id: "pay-1",
+          ...args.data,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          recordedBy: { id: "counselor-a", name: "Counselor A", role: Role.COUNSELOR },
+        }),
+      },
+      leadActivity: { create: async () => ({ id: "act-pay-1" }) },
+      lead: {
+        update: async (args) => {
+          updatedLeadStage = args.data.stage;
+          return { id: args.where.id, ...args.data };
+        },
+      },
+    })
+  );
+
+  const created = await paymentService.createLeadPayment(counselorA, "lead-a", {
+    amount: 25000,
+    status: AdmissionPaymentStatus.PAID,
+    method: PaymentMethod.UPI,
+    referenceNumber: "UPI-1001",
+    markAdmissionDone: true,
+  });
+
+  assert.equal(created.amount, 25000);
+  assert.equal(created.status, AdmissionPaymentStatus.PAID);
+  assert.equal(updatedLeadStage, LeadStage.ADMISSION_DONE);
+
+  stub(t, prisma.admissionPayment, "findMany", async () => [
+    { id: "pay-1", amount: "25000.00", status: AdmissionPaymentStatus.PAID },
+    { id: "pay-2", amount: "10000.00", status: AdmissionPaymentStatus.PENDING },
+  ]);
+
+  const summaryRes = await paymentService.getLeadPayments(counselorA, "lead-a");
+  assert.equal(summaryRes.summary.totalPaid, 25000);
+  assert.equal(summaryRes.summary.totalPending, 10000);
+  assert.equal(summaryRes.summary.paymentCount, 2);
 });

@@ -202,6 +202,9 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
       await prisma.leadNote.deleteMany({
         where: { organizationId: { in: createdOrgIds } },
       });
+      await prisma.admissionPayment.deleteMany({
+        where: { organizationId: { in: createdOrgIds } },
+      });
       await prisma.lead.deleteMany({
         where: { organizationId: { in: createdOrgIds } },
       });
@@ -648,6 +651,35 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
         headers: { authorization: `Bearer ${saToken}` },
       });
       assert.equal(saNotifDenied.status, 403);
+
+      // Record an Admission Payment -> verify summary & automatic ADMISSION_DONE transition in PostgreSQL
+      const payCreateRes = await invokeApp({
+        method: "POST",
+        url: `/api/leads/${leadId}/payments`,
+        headers: { authorization: `Bearer ${counselorToken}` },
+        body: {
+          amount: 45000,
+          status: "PAID",
+          method: "UPI",
+          referenceNumber: "TXN-LOCAL-900",
+          notes: "Full admission fee",
+          markAdmissionDone: true,
+        },
+      });
+      assert.equal(payCreateRes.status, 201);
+      assert.equal(payCreateRes.body.data.amount, 45000);
+
+      const payListRes = await invokeApp({
+        method: "GET",
+        url: `/api/leads/${leadId}/payments`,
+        headers: { authorization: `Bearer ${viewerToken}` },
+      });
+      assert.equal(payListRes.status, 200);
+      assert.equal(payListRes.body.data.summary.totalPaid, 45000);
+
+      const paidLead = await prisma.lead.findUnique({ where: { id: leadId } });
+      assert.equal(paidLead.stage, LeadStage.ADMISSION_DONE);
+      assert.equal(paidLead.status, LeadStatus.ADMISSION_DONE);
     }
   );
 });
