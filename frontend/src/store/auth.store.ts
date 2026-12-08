@@ -17,6 +17,7 @@ export interface AuthUser {
   organizationName?: string | null;
   organizationId?: string | null;
   organizationSlug?: string | null;
+  organizationPlan?: string | null;
 }
 
 interface AuthState {
@@ -31,6 +32,11 @@ interface AuthState {
   ) => void;
 
   setAccessToken: (accessToken: string) => void;
+
+  setTokens: (
+    accessToken: string,
+    refreshToken?: string
+  ) => void;
 
   logout: () => void;
 }
@@ -58,6 +64,17 @@ export const useAuthStore =
           set({
             accessToken,
           }),
+
+        setTokens: (
+          accessToken,
+          refreshToken
+        ) =>
+          set((state) => ({
+            accessToken,
+            refreshToken:
+              refreshToken ??
+              state.refreshToken,
+          })),
 
         logout: () =>
           set({

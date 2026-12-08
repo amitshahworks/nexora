@@ -6,8 +6,8 @@
  */
 
 import express from "express";
-import path from "path";
 import cors from "cors";
+import helmet from "helmet";
 
 import { errorMiddleware } from "./middlewares/error.middleware";
 
@@ -22,8 +22,19 @@ import documentRoutes from "./modules/document/document.routes";
 import platformDashboardRoutes from "./modules/platform-dashboard/platform-dashboard.routes";
 import communicationRoutes from "./modules/communication/communication.routes";
 import messageTemplateRoutes from "./modules/message-template/message-template.routes";
+import automationRoutes from "./modules/automation/automation.routes";
 
 const app = express();
+
+app.set("trust proxy", 1);
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: {
+      policy: "cross-origin",
+    },
+  })
+);
 
 /**
  * Allowed frontend origins.
@@ -110,14 +121,6 @@ app.get("/health", (_req, res) => {
 });
 
 /**
- * Serve uploaded files.
- */
-app.use(
-  "/uploads",
-  express.static(path.join(process.cwd(), "uploads"))
-);
-
-/**
  * API Routes
  */
 app.use("/api", documentRoutes);
@@ -131,6 +134,7 @@ app.use("/api/platform-dashboard", platformDashboardRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/communications", communicationRoutes);
 app.use("/api/message-templates", messageTemplateRoutes);
+app.use("/api/automations", automationRoutes);
 
 /**
  * Global error handler.

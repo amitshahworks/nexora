@@ -16,7 +16,11 @@ import { LeadController } from "./lead.controller";
 
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
-import { upload } from "../../middlewares/upload.middleware";
+import {
+  csvUpload,
+  validateCsvUploadContent,
+} from "../../middlewares/csv-upload.middleware";
+import { csvImportRateLimiter } from "../../middlewares/rate-limit.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 
 import {
@@ -79,7 +83,9 @@ router.post(
   "/import",
   authMiddleware,
   authorize(...LEAD_ADMIN_ROLES),
-  upload.single("file"),
+  csvImportRateLimiter,
+  csvUpload,
+  validateCsvUploadContent,
   leadController.importLeads
 );
 

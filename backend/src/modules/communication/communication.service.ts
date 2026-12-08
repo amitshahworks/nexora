@@ -8,12 +8,18 @@
  */
 
 import {
+  ActivityType,
   CommunicationChannel,
   CommunicationDirection,
   CommunicationProviderType,
   CommunicationStatus,
+  FollowUpStatus,
+  LeadStage,
+  LeadStatus,
   Prisma,
+  Role,
 } from "@prisma/client";
+import { generateAiAdmissionCallPlan } from "./ai-calling.service";
 
 import {
   prisma,
@@ -24,8 +30,18 @@ import {
 } from "../../utils/app-error";
 
 import {
+  decryptProviderConfig,
+  encryptProviderConfig,
+  extractSafeProviderHints,
+} from "./communication-crypto";
+import {
   CommunicationProviderFactory,
 } from "./communication-provider.factory";
+import {
+  buildLeadAccessWhere,
+  findAccessibleLeadOrThrow,
+  LeadAccessContext,
+} from "../lead/lead.helper";
 
 interface BaseCommunicationInput {
   organizationId: string;
@@ -58,6 +74,7 @@ interface MarkLogSuccessfulInput {
   logId: string;
   status: CommunicationStatus;
   providerReference: string;
+  existingMetadata?: Record<string, unknown> | null;
   metadata?: Record<
     string,
     unknown
@@ -149,10 +166,15 @@ export class CommunicationService {
           provider.provider
         );
 
+      const providerConfig = decryptProviderConfig(
+        provider.encryptedConfig
+      );
+
       const result =
         await adapter.sendMessage({
           to: lead.phone,
           content,
+          config: providerConfig,
         });
 
       return await this.markLogAsSuccessful({
@@ -161,8 +183,12 @@ export class CommunicationService {
           result.status,
         providerReference:
           result.providerReference,
-        metadata:
-          result.metadata,
+        existingMetadata:
+          log.metadata as Record<string, unknown> | null,
+        metadata: {
+          ...result.metadata,
+          providerType: provider.provider,
+        },
       });
     } catch (error) {
       await this.markLogAsFailed(
@@ -187,6 +213,7 @@ export class CommunicationService {
     input: InitiateVoiceCallInput
   ) {
     const {
+      organization,
       lead,
       user,
     } =
@@ -209,9 +236,29 @@ export class CommunicationService {
         CommunicationChannel.VOICE
       );
 
+    const providerConfig = decryptProviderConfig(
+      provider.encryptedConfig
+    );
+
     const purpose =
       input.purpose?.trim() ||
-      "Outbound lead call";
+      "Admission enquiry & counseling call";
+
+    const aiPlan = await generateAiAdmissionCallPlan({
+      leadName: lead.name,
+      leadEmail: lead.email,
+      leadSource: lead.source,
+      leadStatus: lead.status,
+      leadStage: lead.stage,
+      recentNotes: [
+        ...(lead.notes ? [lead.notes] : []),
+        ...lead.LeadNotes.map((n) => n.note),
+      ],
+      organizationName: organization.name,
+      counselorName: user.name,
+      purpose,
+      config: providerConfig,
+    });
 
     const log =
       await this.createCommunicationLog({
@@ -236,6 +283,21 @@ export class CommunicationService {
             lead.name,
           initiatedBy:
             user.name,
+          aiPowered: true,
+          aiProvider: aiPlan.aiProvider,
+          aiSimulated: aiPlan.aiSimulated,
+          aiOpeningGreeting: aiPlan.openingGreeting,
+          aiScript: aiPlan.script,
+          aiTalkingPoints: aiPlan.talkingPoints,
+          suggestedFollowUpAction: aiPlan.suggestedFollowUpAction,
+          recommendedStage: aiPlan.recommendedStage,
+          leadStageAtCall: lead.stage,
+          admissionContext: {
+            source: lead.source,
+            status: lead.status,
+            recentNotesCount:
+              (lead.notes ? 1 : 0) + lead.LeadNotes.length,
+          },
         },
       });
 
@@ -259,18 +321,40 @@ export class CommunicationService {
       const result =
         await adapter.initiateCall({
           to: lead.phone,
-          purpose,
+          purpose: aiPlan.script,
+          config: providerConfig,
         });
 
-      return await this.markLogAsSuccessful({
+      const updatedLog = await this.markLogAsSuccessful({
         logId: log.id,
         status:
           result.status,
         providerReference:
           result.providerReference,
-        metadata:
-          result.metadata,
+        existingMetadata:
+          log.metadata as Record<string, unknown> | null,
+        metadata: {
+          ...result.metadata,
+          providerType: provider.provider,
+          aiPowered: true,
+          aiProvider: aiPlan.aiProvider,
+          aiSimulated: aiPlan.aiSimulated,
+        },
       });
+
+      await prisma.leadActivity.create({
+        data: {
+          organizationId: input.organizationId,
+          leadId: lead.id,
+          userId: user.id,
+          type: ActivityType.UPDATED,
+          message: `AI admission call initiated (${aiPlan.aiProvider}${
+            aiPlan.aiSimulated ? ", simulated" : ""
+          }) for: ${purpose}`,
+        },
+      });
+
+      return updatedLog;
     } catch (error) {
       await this.markLogAsFailed(
         log.id,
@@ -291,31 +375,14 @@ export class CommunicationService {
  * provider information for each communication entry.
  */
 async getLeadCommunicationLogs(
-  organizationId: string,
+  context: LeadAccessContext,
   leadId: string
 ) {
-  const lead =
-    await prisma.lead.findFirst({
-      where: {
-        id: leadId,
-        organizationId,
-      },
-
-      select: {
-        id: true,
-      },
-    });
-
-  if (!lead) {
-    throw new AppError(
-      "Lead not found",
-      404
-    );
-  }
+  await findAccessibleLeadOrThrow(context, leadId);
 
   return prisma.communicationLog.findMany({
     where: {
-      organizationId,
+      organizationId: context.organizationId,
       leadId,
     },
 
@@ -358,6 +425,444 @@ async getLeadCommunicationLogs(
     },
   });
 }
+
+  /**
+   * Lists configured communication providers for an organization without
+   * exposing encrypted credentials.
+   */
+  async getProviders(organizationId: string) {
+    const providers = await prisma.communicationProvider.findMany({
+      where: { organizationId },
+      orderBy: [
+        { channel: "asc" },
+        { isDefault: "desc" },
+        { updatedAt: "desc" },
+      ],
+    });
+
+    return providers.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      channel: provider.channel,
+      provider: provider.provider,
+      isDefault: provider.isDefault,
+      isActive: provider.isActive,
+      hasConfig: Boolean(provider.encryptedConfig),
+      hints: extractSafeProviderHints(provider.encryptedConfig),
+      createdAt: provider.createdAt,
+      updatedAt: provider.updatedAt,
+    }));
+  }
+
+  /**
+   * Creates a new communication provider with encrypted credentials.
+   */
+  async createProvider(
+    organizationId: string,
+    input: {
+      name: string;
+      channel: CommunicationChannel;
+      provider: CommunicationProviderType;
+      isDefault?: boolean;
+      isActive?: boolean;
+      config?: Record<string, unknown>;
+    }
+  ) {
+    if (
+      input.provider === CommunicationProviderType.META &&
+      input.channel === CommunicationChannel.VOICE
+    ) {
+      throw new AppError("Meta provider only supports WHATSAPP channel", 400);
+    }
+
+    const existing = await prisma.communicationProvider.findFirst({
+      where: {
+        organizationId,
+        channel: input.channel,
+        provider: input.provider,
+        name: input.name,
+      },
+    });
+
+    if (existing) {
+      throw new AppError(
+        "A provider with this name, channel, and type already exists",
+        409
+      );
+    }
+
+    const hints: Record<string, string> = {};
+    if (input.config) {
+      for (const key of ["phoneNumberId", "fromNumber", "whatsappFrom", "accountSid"]) {
+        const val = input.config[key];
+        if (typeof val === "string" && val.trim()) {
+          hints[key] =
+            key === "accountSid"
+              ? `${val.slice(0, 6)}...${val.slice(-4)}`
+              : val.trim();
+        }
+      }
+    }
+
+    const encryptedConfig =
+      input.config && Object.keys(input.config).length > 0
+        ? (encryptProviderConfig(input.config, hints) as unknown as Prisma.InputJsonValue)
+        : input.provider === CommunicationProviderType.MOCK
+          ? ({ simulated: true } as Prisma.InputJsonValue)
+          : undefined;
+
+    const created = await prisma.$transaction(async (tx) => {
+      if (input.isDefault) {
+        await tx.communicationProvider.updateMany({
+          where: {
+            organizationId,
+            channel: input.channel,
+            isDefault: true,
+          },
+          data: { isDefault: false },
+        });
+      }
+
+      return tx.communicationProvider.create({
+        data: {
+          organizationId,
+          name: input.name,
+          channel: input.channel,
+          provider: input.provider,
+          isDefault: input.isDefault ?? false,
+          isActive: input.isActive ?? true,
+          encryptedConfig,
+        },
+      });
+    });
+
+    return {
+      id: created.id,
+      name: created.name,
+      channel: created.channel,
+      provider: created.provider,
+      isDefault: created.isDefault,
+      isActive: created.isActive,
+      hasConfig: Boolean(created.encryptedConfig),
+      hints: extractSafeProviderHints(created.encryptedConfig),
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    };
+  }
+
+  /**
+   * Updates an organization's communication provider settings or credentials.
+   */
+  async updateProvider(
+    organizationId: string,
+    providerId: string,
+    input: {
+      name?: string;
+      isDefault?: boolean;
+      isActive?: boolean;
+      config?: Record<string, unknown>;
+    }
+  ) {
+    const existing = await prisma.communicationProvider.findFirst({
+      where: {
+        id: providerId,
+        organizationId,
+      },
+    });
+
+    if (!existing) {
+      throw new AppError("Communication provider not found", 404);
+    }
+
+    let encryptedConfigUpdate: Prisma.InputJsonValue | undefined;
+    if (input.config && Object.keys(input.config).length > 0) {
+      const mergedConfig = {
+        ...decryptProviderConfig(existing.encryptedConfig),
+        ...input.config,
+      };
+      const hints: Record<string, string> = {};
+      for (const key of ["phoneNumberId", "fromNumber", "whatsappFrom", "accountSid"]) {
+        const val = mergedConfig[key];
+        if (typeof val === "string" && val.trim()) {
+          hints[key] =
+            key === "accountSid"
+              ? `${val.slice(0, 6)}...${val.slice(-4)}`
+              : val.trim();
+        }
+      }
+      encryptedConfigUpdate = encryptProviderConfig(
+        mergedConfig,
+        hints
+      ) as unknown as Prisma.InputJsonValue;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (input.isDefault) {
+        await tx.communicationProvider.updateMany({
+          where: {
+            organizationId,
+            channel: existing.channel,
+            isDefault: true,
+            id: { not: existing.id },
+          },
+          data: { isDefault: false },
+        });
+      }
+
+      return tx.communicationProvider.update({
+        where: { id: existing.id },
+        data: {
+          name: input.name,
+          isDefault: input.isDefault,
+          isActive: input.isActive,
+          ...(encryptedConfigUpdate ? { encryptedConfig: encryptedConfigUpdate } : {}),
+        },
+      });
+    });
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      channel: updated.channel,
+      provider: updated.provider,
+      isDefault: updated.isDefault,
+      isActive: updated.isActive,
+      hasConfig: Boolean(updated.encryptedConfig),
+      hints: extractSafeProviderHints(updated.encryptedConfig),
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  /**
+   * Deletes an organization's communication provider configuration.
+   */
+  async deleteProvider(organizationId: string, providerId: string) {
+    const existing = await prisma.communicationProvider.findFirst({
+      where: { id: providerId, organizationId },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      throw new AppError("Communication provider not found", 404);
+    }
+
+    await prisma.communicationProvider.delete({
+      where: { id: existing.id },
+    });
+
+    return { message: "Communication provider deleted successfully" };
+  }
+
+  /**
+   * Records a voice call outcome on an existing communication log.
+   */
+  async updateCallOutcome(
+    context: LeadAccessContext,
+    logId: string,
+    input: {
+      outcome: string;
+      notes?: string;
+      durationSeconds?: number;
+      scheduleFollowUp?: boolean;
+      followUpScheduledAt?: string;
+      updateStage?: LeadStage;
+    }
+  ) {
+    if (context.role !== Role.ADMIN && context.role !== Role.COUNSELOR) {
+      throw new AppError("Forbidden", 403);
+    }
+
+    const log = await prisma.communicationLog.findFirst({
+      where: {
+        id: logId,
+        organizationId: context.organizationId,
+        channel: CommunicationChannel.VOICE,
+        ...(context.role === Role.COUNSELOR
+          ? { lead: { is: buildLeadAccessWhere(context) } }
+          : {}),
+      },
+      include: {
+        lead: {
+          select: {
+            id: true,
+            stage: true,
+            assignedToId: true,
+          },
+        },
+      },
+    });
+
+    if (!log || !log.leadId || !log.lead) {
+      throw new AppError("Voice communication log not found", 404);
+    }
+
+    const leadId = log.leadId;
+    const currentLeadStage = log.lead.stage;
+    const assignedUserId = log.lead.assignedToId ?? context.userId;
+
+    const existingMetadata =
+      log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+        ? (log.metadata as Record<string, unknown>)
+        : {};
+
+    const terminalStatus =
+      input.outcome === "NO_ANSWER" || input.outcome === "BUSY"
+        ? CommunicationStatus.FAILED
+        : CommunicationStatus.DELIVERED;
+
+    return prisma.$transaction(async (tx) => {
+      let followUpId: string | undefined;
+
+      if (input.scheduleFollowUp || input.followUpScheduledAt) {
+        const scheduledDate = input.followUpScheduledAt
+          ? new Date(input.followUpScheduledAt)
+          : new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const followUpTitle = `AI Call Follow-up (${input.outcome.replace(/_/g, " ")})`;
+        const followUpNotes =
+          input.notes?.trim() ||
+          `Scheduled automatically after AI admission call (${input.outcome.replace(/_/g, " ")})`;
+
+        const followUp = await tx.followUp.create({
+          data: {
+            organizationId: context.organizationId,
+            leadId,
+            userId: assignedUserId,
+            dueDate: scheduledDate,
+            title: followUpTitle,
+            notes: followUpNotes,
+            status: FollowUpStatus.PENDING,
+          },
+          select: { id: true },
+        });
+        followUpId = followUp.id;
+
+        await tx.leadActivity.create({
+          data: {
+            organizationId: context.organizationId,
+            leadId,
+            userId: context.userId,
+            type: ActivityType.UPDATED,
+            message: `Follow-up scheduled from AI call outcome: ${followUpNotes}`,
+          },
+        });
+      }
+
+      if (input.updateStage && input.updateStage !== currentLeadStage) {
+        const syncedStatus =
+          input.updateStage === LeadStage.ADMISSION_DONE
+            ? LeadStatus.ADMISSION_DONE
+            : input.updateStage === LeadStage.LOST
+              ? LeadStatus.LOST
+              : undefined;
+
+        await tx.lead.update({
+          where: { id: leadId },
+          data: {
+            stage: input.updateStage,
+            ...(syncedStatus ? { status: syncedStatus } : {}),
+          },
+        });
+
+        await tx.leadActivity.create({
+          data: {
+            organizationId: context.organizationId,
+            leadId,
+            userId: context.userId,
+            type: ActivityType.STATUS_CHANGED,
+            message: `Lead stage moved to ${input.updateStage} after AI call (${input.outcome})`,
+          },
+        });
+      }
+
+      await tx.leadActivity.create({
+        data: {
+          organizationId: context.organizationId,
+          leadId,
+          userId: context.userId,
+          type: ActivityType.UPDATED,
+          message: input.notes?.trim()
+            ? `Call outcome recorded: ${input.outcome} — ${input.notes.trim()}`
+            : `Call outcome recorded: ${input.outcome}`,
+        },
+      });
+
+      return tx.communicationLog.update({
+        where: { id: log.id },
+        data: {
+          status: terminalStatus,
+          deliveredAt:
+            terminalStatus === CommunicationStatus.DELIVERED ? new Date() : log.deliveredAt,
+          failedAt:
+            terminalStatus === CommunicationStatus.FAILED ? new Date() : log.failedAt,
+          metadata: {
+            ...existingMetadata,
+            outcome: input.outcome,
+            ...(input.notes !== undefined ? { outcomeNotes: input.notes } : {}),
+            ...(input.durationSeconds !== undefined
+              ? { durationSeconds: input.durationSeconds }
+              : {}),
+            ...(followUpId ? { followUpId } : {}),
+            ...(input.updateStage ? { updatedStage: input.updateStage } : {}),
+          } as Prisma.InputJsonValue,
+        },
+        include: {
+          user: { select: { id: true, name: true, role: true } },
+          communicationProvider: {
+            select: { id: true, name: true, provider: true, channel: true },
+          },
+        },
+      });
+    });
+  }
+
+  /**
+   * Applies delivery/call status callback updates from external provider webhooks.
+   */
+  async handleWebhookStatusUpdate(input: {
+    provider: CommunicationProviderType;
+    providerReference: string;
+    status: CommunicationStatus;
+    errorMessage?: string;
+    metadata?: Record<string, unknown>;
+  }) {
+    const log = await prisma.communicationLog.findFirst({
+      where: {
+        provider: input.provider,
+        providerReference: input.providerReference,
+      },
+    });
+
+    if (!log) {
+      return null;
+    }
+
+    const existingMetadata =
+      log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+        ? (log.metadata as Record<string, unknown>)
+        : {};
+
+    const now = new Date();
+    return prisma.communicationLog.update({
+      where: { id: log.id },
+      data: {
+        status: input.status,
+        sentAt:
+          input.status === CommunicationStatus.SENT && !log.sentAt
+            ? now
+            : log.sentAt,
+        deliveredAt:
+          input.status === CommunicationStatus.DELIVERED ? now : log.deliveredAt,
+        failedAt:
+          input.status === CommunicationStatus.FAILED ? now : log.failedAt,
+        errorMessage: input.errorMessage ?? log.errorMessage,
+        metadata: {
+          ...existingMetadata,
+          ...(input.metadata ?? {}),
+        } as Prisma.InputJsonValue,
+      },
+    });
+  }
 
   /**
    * Finds the active provider configured for an organization and channel.
@@ -462,6 +967,14 @@ async getLeadCommunicationLogs(
       input.status ===
       CommunicationStatus.DELIVERED;
 
+    const mergedMetadata =
+      input.existingMetadata || input.metadata
+        ? ({
+            ...(input.existingMetadata ?? {}),
+            ...(input.metadata ?? {}),
+          } as Prisma.InputJsonValue)
+        : undefined;
+
     return prisma.communicationLog.update({
       where: {
         id: input.logId,
@@ -474,12 +987,7 @@ async getLeadCommunicationLogs(
         providerReference:
           input.providerReference,
 
-        metadata:
-          input.metadata
-            ? (
-                input.metadata as Prisma.InputJsonValue
-              )
-            : undefined,
+        metadata: mergedMetadata,
 
         sentAt:
           input.status ===
@@ -551,6 +1059,7 @@ async getLeadCommunicationLogs(
 
         select: {
           id: true,
+          name: true,
         },
       });
 
@@ -561,50 +1070,18 @@ async getLeadCommunicationLogs(
       );
     }
 
-    const [
-      lead,
-      user,
-    ] =
-      await Promise.all([
-        prisma.lead.findFirst({
-          where: {
-            id:
-              leadId,
-            organizationId,
-          },
-
-          select: {
-            id: true,
-            name: true,
-            phone: true,
-            assignedToId:
-              true,
-          },
-        }),
-
-        prisma.user.findFirst({
-          where: {
-            id:
-              userId,
-            organizationId,
-            isActive:
-              true,
-          },
-
-          select: {
-            id: true,
-            name: true,
-            role: true,
-          },
-        }),
-      ]);
-
-    if (!lead) {
-      throw new AppError(
-        "Lead not found",
-        404
-      );
-    }
+    const user = await prisma.user.findFirst({
+      where: {
+        id: userId,
+        organizationId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+      },
+    });
 
     if (!user) {
       throw new AppError(
@@ -613,7 +1090,43 @@ async getLeadCommunicationLogs(
       );
     }
 
+    if (user.role !== Role.ADMIN && user.role !== Role.COUNSELOR) {
+      throw new AppError("Forbidden", 403);
+    }
+
+    const lead = await prisma.lead.findFirst({
+      where: buildLeadAccessWhere(
+        {
+          organizationId,
+          userId,
+          role: user.role,
+        },
+        leadId
+      ),
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        email: true,
+        source: true,
+        status: true,
+        stage: true,
+        assignedToId: true,
+        notes: true,
+        LeadNotes: {
+          orderBy: { createdAt: "desc" },
+          take: 3,
+          select: { note: true },
+        },
+      },
+    });
+
+    if (!lead) {
+      throw new AppError("Lead not found", 404);
+    }
+
     return {
+      organization,
       lead,
       user,
     };

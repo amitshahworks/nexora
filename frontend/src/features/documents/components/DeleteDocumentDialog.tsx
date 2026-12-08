@@ -42,12 +42,16 @@ export default function DeleteDocumentDialog({
 
   const handleDelete =
     async () => {
-      await mutation.mutateAsync({
-        documentId,
-        leadId,
-      });
+      try {
+        await mutation.mutateAsync({
+          documentId,
+          leadId,
+        });
 
-      setOpen(false);
+        setOpen(false);
+      } catch {
+        // Error toast is handled by mutation hook.
+      }
     };
 
   return (

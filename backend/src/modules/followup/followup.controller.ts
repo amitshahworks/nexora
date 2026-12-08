@@ -7,6 +7,7 @@
 
 import { Request, Response } from "express";
 import { FollowUpStatus } from "@prisma/client";
+import { LeadAccessContext } from "../lead/lead.helper";
 
 import { ApiResponse } from "../../utils/api-response";
 import { AppError } from "../../utils/app-error";
@@ -19,21 +20,24 @@ export class FollowUpController {
   /**
    * Returns the authenticated user's organization context.
    */
-  private getOrganizationId(req: Request): string {
+  private getAccessContext(req: Request): LeadAccessContext {
     if (!req.user.organizationId) {
       throw new AppError("Organization context is required", 403);
     }
 
-    return req.user.organizationId;
+    return {
+      organizationId: req.user.organizationId,
+      userId: req.user.userId,
+      role: req.user.role,
+    };
   }
 
   createFollowUp = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUp = await this.followUpService.createFollowUp(
-      organizationId,
+      context,
       req.params.id as string,
-      req.user.userId,
       req.body
     );
 
@@ -41,10 +45,10 @@ export class FollowUpController {
   });
 
   getLeadFollowUps = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUps = await this.followUpService.getLeadFollowUps(
-      organizationId,
+      context,
       req.params.id as string
     );
 
@@ -52,10 +56,10 @@ export class FollowUpController {
   });
 
   updateFollowUpStatus = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUp = await this.followUpService.updateFollowUpStatus(
-      organizationId,
+      context,
       req.params.id as string,
       req.body.status as FollowUpStatus
     );
@@ -64,50 +68,50 @@ export class FollowUpController {
   });
 
   getAllFollowUps = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUps = await this.followUpService.getAllFollowUps(
-      organizationId
+      context
     );
 
     return ApiResponse.success(res, followUps);
   });
 
   getTodayFollowUps = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUps = await this.followUpService.getTodayFollowUps(
-      organizationId
+      context
     );
 
     return ApiResponse.success(res, followUps);
   });
 
   getUpcomingFollowUps = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUps = await this.followUpService.getUpcomingFollowUps(
-      organizationId
+      context
     );
 
     return ApiResponse.success(res, followUps);
   });
 
   getOverdueFollowUps = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUps = await this.followUpService.getOverdueFollowUps(
-      organizationId
+      context
     );
 
     return ApiResponse.success(res, followUps);
   });
 
   deleteFollowUp = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const result = await this.followUpService.deleteFollowUp(
-      organizationId,
+      context,
       req.params.id as string
     );
 
@@ -115,10 +119,10 @@ export class FollowUpController {
   });
 
   markCompleted = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUp = await this.followUpService.markCompleted(
-      organizationId,
+      context,
       req.params.id as string
     );
 

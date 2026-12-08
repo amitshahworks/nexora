@@ -3,11 +3,11 @@ import { Role } from "@prisma/client";
 
 export const createUserSchema =
   z.object({
-    name: z.string().min(2),
+    name: z.string().trim().min(2, "Name must be at least 2 characters"),
 
-    email: z.email(),
+    email: z.string().trim().toLowerCase().email("Invalid email format"),
 
-    password: z.string().min(6),
+    password: z.string().min(8, "Password must be at least 8 characters"),
 
     role: z.nativeEnum(Role),
   });

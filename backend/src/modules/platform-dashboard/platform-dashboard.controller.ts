@@ -116,7 +116,7 @@ getOrganizationGrowth =
         Number.isFinite(
           requestedMonths
         )
-          ? requestedMonths
+          ? Math.trunc(requestedMonths)
           : 6;
 
       const growth =

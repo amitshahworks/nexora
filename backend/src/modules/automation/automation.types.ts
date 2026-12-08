@@ -1,43 +1,23 @@
 /**
- * Defines the event payload used by the internal automation executor.
+ * Defines event payloads and execution result types for the Automation module.
  */
 
-import type {
-  AutomationEvent,
-} from "./automation.events";
+import type { AutomationEvent } from "./automation.events";
 
 export interface AutomationEventPayload {
-  event:
-    AutomationEvent;
-
-  organizationId:
-    string;
-
-  leadId:
-    string;
-
-  triggeredByUserId:
-    string;
-
-  metadata?: Record<
-    string,
-    unknown
-  >;
+  event: AutomationEvent;
+  organizationId: string;
+  leadId: string;
+  triggeredByUserId: string;
+  dedupeKey?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface AutomationExecutionResult {
-  executed:
-    boolean;
-
-  event:
-    AutomationEvent;
-
-  templateName?:
-    string;
-
-  communicationLogId?:
-    string;
-
-  reason?:
-    string;
+  executed: boolean;
+  event: AutomationEvent;
+  templateName?: string;
+  communicationLogId?: string;
+  executionIds?: string[];
+  reason?: string;
 }

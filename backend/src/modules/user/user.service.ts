@@ -19,6 +19,7 @@ import {
   UpdateUserStatusInput,
 } from "./user.types";
 import { BCRYPT_ROUNDS } from "../../config/security";
+import { buildPaginationMeta, getPagination } from "../../utils/pagination";
 
 export class UserService {
   /**
@@ -32,9 +33,7 @@ export class UserService {
     currentUserRole: Role,
     query: GetUsersQuery
   ) {
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 10;
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = getPagination(query);
 
     const where: Prisma.UserWhereInput = {};
 
@@ -104,6 +103,7 @@ export class UserService {
             id: true,
             name: true,
             slug: true,
+            plan: true,
           },
         },
       },
@@ -115,12 +115,7 @@ export class UserService {
 
     return {
       users,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPaginationMeta(total, page, limit),
     };
   }
 
@@ -148,6 +143,7 @@ export class UserService {
             id: true,
             name: true,
             slug: true,
+            plan: true,
           },
         },
       },
@@ -172,7 +168,8 @@ export class UserService {
     organizationId: string | null,
     data: CreateUserInput
   ) {
-    const { name, email, password, role } = data;
+    const { name, password, role } = data;
+    const email = data.email.trim().toLowerCase();
 
     if (currentUserRole === Role.SUPER_ADMIN) {
       throw new AppError(
@@ -282,6 +279,14 @@ export class UserService {
       throw new AppError("Admins cannot assign Admin or Super Admin roles", 403);
     }
 
+    if (data.role === Role.SUPER_ADMIN && user.organizationId !== null) {
+      throw new AppError("Organization users cannot be promoted to Super Admin", 400);
+    }
+
+    if (user.role === Role.SUPER_ADMIN && data.role !== Role.SUPER_ADMIN) {
+      throw new AppError("Platform Super Admin users cannot be assigned a tenant role", 400);
+    }
+
     const updatedUser = await prisma.user.update({
       where: {
         id: userId,
@@ -289,6 +294,7 @@ export class UserService {
 
       data: {
         role: data.role,
+        refreshToken: null,
       },
 
       select: {
@@ -355,6 +361,7 @@ export class UserService {
 
       data: {
         isActive: data.isActive,
+        ...(data.isActive ? {} : { refreshToken: null }),
       },
 
       select: {

@@ -5,7 +5,7 @@
  * service layer, and API responses.
  */
 
-import { Role } from "@prisma/client";
+import { Plan, Role } from "@prisma/client";
 
 export interface RegisterInput {
   organizationName: string;
@@ -22,10 +22,12 @@ export interface AuthUserResponse {
   organizationName?: string | null;
   organizationId?: string | null;
   organizationSlug?: string | null;
+  organizationPlan?: Plan | null;
 }
 
 export interface RegisterResponse {
   accessToken: string;
+  refreshToken: string;
 
   user: AuthUserResponse;
 
@@ -33,6 +35,7 @@ export interface RegisterResponse {
     id: string;
     name: string;
     slug: string;
+    plan: Plan;
   };
 }
 
@@ -49,6 +52,7 @@ export interface LoginResponse {
 
 export interface RefreshTokenResponse {
   accessToken: string;
+  refreshToken: string;
 }
 
 export interface LogoutResponse {

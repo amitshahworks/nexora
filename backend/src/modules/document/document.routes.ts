@@ -3,7 +3,8 @@ import { Role } from "@prisma/client";
 
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
-import { upload } from "../../middlewares/upload.middleware";
+import { documentUpload } from "../../middlewares/upload.middleware";
+import { requireLeadParamAccess } from "../../middlewares/lead-access.middleware";
 
 import { DocumentController } from "./document.controller";
 
@@ -12,6 +13,17 @@ const router = Router();
 const documentController =
   new DocumentController();
 
+router.get(
+  "/documents",
+  authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR,
+    Role.VIEWER
+  ),
+  documentController.getDocuments
+);
+
 router.post(
   "/leads/:id/documents",
   authMiddleware,
@@ -19,13 +31,24 @@ router.post(
     Role.ADMIN,
     Role.COUNSELOR
   ),
-  upload.single("file"),
+  requireLeadParamAccess("id"),
+  documentUpload,
   documentController.uploadDocument
+);
+
+router.get(
+  "/documents/:documentId/download",
+  documentController.downloadDocument
 );
 
 router.get(
   "/leads/:id/documents",
   authMiddleware,
+  authorize(
+    Role.ADMIN,
+    Role.COUNSELOR,
+    Role.VIEWER
+  ),
   documentController.getLeadDocuments
 );
 

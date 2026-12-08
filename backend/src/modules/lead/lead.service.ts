@@ -7,6 +7,9 @@
  * module.
  */
 
+import fs from "node:fs/promises";
+import path from "node:path";
+import { DOCUMENT_UPLOAD_DIR } from "../../middlewares/upload.middleware";
 import {
   ActivityType,
   LeadStage,
@@ -37,8 +40,10 @@ import {
 } from "../automation/automation.events";
 
 import {
+  buildLeadAccessWhere,
   createLeadActivity,
   findCounselorOrThrow,
+  findAccessibleLeadOrThrow,
   findLeadOrThrow,
   notifyLeadAssigned,
   notifyLeadStatusChanged,
@@ -63,6 +68,26 @@ export class LeadService {
   private automationExecutor =
     new AutomationExecutor();
 
+  private async triggerAutomation(input: {
+    event: AutomationEvent;
+    organizationId: string;
+    leadId: string;
+    triggeredByUserId: string;
+    dedupeKey?: string;
+    metadata?: Record<string, unknown>;
+  }) {
+    try {
+      await this.automationExecutor.execute(input);
+    } catch (error) {
+      console.error(`${input.event} automation failed`, {
+        organizationId: input.organizationId,
+        leadId: input.leadId,
+        triggeredByUserId: input.triggeredByUserId,
+        error,
+      });
+    }
+  }
+
   /**
    * Creates a new lead inside the authenticated organization.
    *
@@ -76,36 +101,41 @@ export class LeadService {
   async createLead(
     organizationId: string,
     currentUserId: string,
+    currentUserRole: Role,
     data: CreateLeadInput
   ) {
-    if (data.assignedToId) {
+    if (
+      currentUserRole === Role.COUNSELOR &&
+      data.assignedToId &&
+      data.assignedToId !== currentUserId
+    ) {
+      throw new AppError("Counselors cannot assign leads to other users", 403);
+    }
+
+    const assignedToId =
+      currentUserRole === Role.COUNSELOR
+        ? currentUserId
+        : data.assignedToId;
+
+    if (assignedToId) {
       await findCounselorOrThrow(
         organizationId,
-        data.assignedToId
+        assignedToId
       );
     }
 
-    const lead =
-      await prisma.lead.create({
+    const lead = await prisma.$transaction(async (tx) => {
+      const createdLead = await tx.lead.create({
         data: {
           organizationId,
-          name:
-            data.name,
-          phone:
-            data.phone,
-          email:
-            data.email,
-          source:
-            data.source,
-          notes:
-            data.notes,
-          assignedToId:
-            data.assignedToId,
-          stage:
-            data.stage ??
-            LeadStage.NEW,
+          name: data.name,
+          phone: data.phone,
+          email: data.email,
+          source: data.source,
+          notes: data.notes,
+          assignedToId,
+          stage: data.stage ?? LeadStage.NEW,
         },
-
         include: {
           assignedTo: {
             select: {
@@ -117,29 +147,31 @@ export class LeadService {
         },
       });
 
-    await createLeadActivity({
-      organizationId,
-      leadId:
-        lead.id,
-      userId:
-        currentUserId,
-      type:
-        ActivityType.CREATED,
-      message:
-        "Lead created",
-    });
+      await createLeadActivity(
+        {
+          organizationId,
+          leadId: createdLead.id,
+          userId: currentUserId,
+          type: ActivityType.CREATED,
+          message: "Lead created",
+        },
+        tx
+      );
 
-    if (data.assignedToId) {
-      await notifyLeadAssigned({
-        organizationId,
-        userId:
-          data.assignedToId,
-        leadId:
-          lead.id,
-        leadName:
-          lead.name,
-      });
-    }
+      if (assignedToId) {
+        await notifyLeadAssigned(
+          {
+            organizationId,
+            userId: assignedToId,
+            leadId: createdLead.id,
+            leadName: createdLead.name,
+          },
+          tx
+        );
+      }
+
+      return createdLead;
+    });
 
     /*
      * Communication automation is intentionally non-blocking for the business
@@ -197,17 +229,11 @@ export class LeadService {
     );
 
     const where: Prisma.LeadWhereInput =
-      {
+      buildLeadAccessWhere({
         organizationId,
-      };
-
-    if (
-      currentUserRole ===
-      Role.COUNSELOR
-    ) {
-      where.assignedToId =
-        currentUserId;
-    }
+        userId: currentUserId,
+        role: currentUserRole,
+      });
 
     if (query.search) {
       where.OR = [
@@ -246,14 +272,26 @@ export class LeadService {
       ];
     }
 
+    const ALLOWED_SORT_FIELDS = new Set([
+      "createdAt",
+      "name",
+      "status",
+      "stage",
+      "source",
+    ]);
+
     if (query.status) {
-      where.status =
-        query.status;
+      if (!Object.values(LeadStatus).includes(query.status)) {
+        throw new AppError("Invalid lead status filter", 400);
+      }
+      where.status = query.status;
     }
 
     if (query.stage) {
-      where.stage =
-        query.stage;
+      if (!Object.values(LeadStage).includes(query.stage)) {
+        throw new AppError("Invalid lead stage filter", 400);
+      }
+      where.stage = query.stage;
     }
 
     if (query.source) {
@@ -281,27 +319,35 @@ export class LeadService {
       where.createdAt = {};
 
       if (query.startDate) {
-        where.createdAt.gte =
-          new Date(
-            query.startDate
-          );
+        const start = new Date(query.startDate);
+        if (Number.isNaN(start.getTime())) {
+          throw new AppError("Invalid startDate filter", 400);
+        }
+        where.createdAt.gte = start;
       }
 
       if (query.endDate) {
-        where.createdAt.lte =
-          new Date(
-            query.endDate
-          );
+        const end = new Date(query.endDate);
+        if (Number.isNaN(end.getTime())) {
+          throw new AppError("Invalid endDate filter", 400);
+        }
+        where.createdAt.lte = end;
       }
     }
 
     const sortBy =
       query.sortBy ??
       "createdAt";
+    if (!ALLOWED_SORT_FIELDS.has(sortBy)) {
+      throw new AppError("Invalid sortBy field", 400);
+    }
 
     const sortOrder =
       query.sortOrder ??
       "desc";
+    if (sortOrder !== "asc" && sortOrder !== "desc") {
+      throw new AppError("Invalid sortOrder value", 400);
+    }
 
     const total =
       await prisma.lead.count({
@@ -355,20 +401,15 @@ export class LeadService {
     currentUserRole: Role,
     leadId: string
   ) {
-    const where: Prisma.LeadWhereInput =
-      {
-        id:
-          leadId,
-        organizationId,
-      };
-
-    if (
-      currentUserRole ===
-      Role.COUNSELOR
-    ) {
-      where.assignedToId =
-        currentUserId;
-    }
+    const accessContext = {
+      organizationId,
+      userId: currentUserId,
+      role: currentUserRole,
+    };
+    const where = buildLeadAccessWhere(
+      accessContext,
+      leadId
+    );
 
     const lead =
       await prisma.lead.findFirst({
@@ -384,6 +425,9 @@ export class LeadService {
           },
 
           LeadNotes: {
+            where: {
+              organizationId,
+            },
             include: {
               user: {
                 select: {
@@ -401,6 +445,12 @@ export class LeadService {
           },
 
           followUps: {
+            where: {
+              organizationId,
+              lead: {
+                is: buildLeadAccessWhere(accessContext),
+              },
+            },
             include: {
               user: {
                 select: {
@@ -418,6 +468,9 @@ export class LeadService {
           },
 
           activities: {
+            where: {
+              organizationId,
+            },
             include: {
               user: {
                 select: {
@@ -433,8 +486,14 @@ export class LeadService {
             },
           },
 
-          documents:
-            true,
+          documents: {
+            where: {
+              organizationId,
+              lead: {
+                is: buildLeadAccessWhere(accessContext),
+              },
+            },
+          },
         },
       });
 
@@ -469,26 +528,18 @@ export class LeadService {
         leadId
       );
 
-    const updatedLead =
-      await prisma.lead.update({
+    return prisma.$transaction(async (tx) => {
+      const updatedLead = await tx.lead.update({
         where: {
-          id:
-            lead.id,
+          id: lead.id,
         },
-
         data: {
-          name:
-            data.name,
-          phone:
-            data.phone,
-          email:
-            data.email,
-          source:
-            data.source,
-          notes:
-            data.notes,
+          name: data.name,
+          phone: data.phone,
+          email: data.email,
+          source: data.source,
+          notes: data.notes,
         },
-
         include: {
           assignedTo: {
             select: {
@@ -500,18 +551,19 @@ export class LeadService {
         },
       });
 
-    await createLeadActivity({
-      organizationId,
-      leadId,
-      userId:
-        currentUserId,
-      type:
-        ActivityType.STATUS_CHANGED,
-      message:
-        "Lead details updated",
-    });
+      await createLeadActivity(
+        {
+          organizationId,
+          leadId,
+          userId: currentUserId,
+          type: ActivityType.UPDATED,
+          message: "Lead details updated",
+        },
+        tx
+      );
 
-    return updatedLead;
+      return updatedLead;
+    });
   }
 
   /**
@@ -522,13 +574,32 @@ export class LeadService {
    */
   async deleteLead(
     organizationId: string,
+    currentUserId: string,
+    currentUserRole: Role,
     leadId: string
   ) {
-    const lead =
-      await findLeadOrThrow(
+    if (currentUserRole !== Role.ADMIN) {
+      throw new AppError("Forbidden", 403);
+    }
+
+    const lead = await findAccessibleLeadOrThrow(
+      {
         organizationId,
-        leadId
-      );
+        userId: currentUserId,
+        role: currentUserRole,
+      },
+      leadId
+    );
+
+    const documents = await prisma.leadDocument.findMany({
+      where: {
+        organizationId,
+        leadId: lead.id,
+      },
+      select: {
+        fileUrl: true,
+      },
+    });
 
     await prisma.$transaction(
       async (tx) => {
@@ -577,6 +648,24 @@ export class LeadService {
       }
     );
 
+    const storagePrefix = "/uploads/documents/";
+    const storageDirectory = path.resolve(process.cwd(), DOCUMENT_UPLOAD_DIR);
+    for (const document of documents) {
+      if (!document.fileUrl.startsWith(storagePrefix)) continue;
+      const storedName = document.fileUrl.slice(storagePrefix.length);
+      if (!storedName || path.posix.basename(storedName) !== storedName) continue;
+      const filePath = path.resolve(storageDirectory, storedName);
+      if (path.dirname(filePath) !== storageDirectory) continue;
+      await fs.unlink(filePath).catch((error: NodeJS.ErrnoException) => {
+        if (error?.code !== "ENOENT") {
+          console.error("Failed to remove lead document file", {
+            leadId: lead.id,
+            error,
+          });
+        }
+      });
+    }
+
     return {
       message:
         "Lead deleted successfully",
@@ -604,18 +693,14 @@ export class LeadService {
         leadId
       );
 
-    const updatedLead =
-      await prisma.lead.update({
+    const assignedLead = await prisma.$transaction(async (tx) => {
+      const updatedLead = await tx.lead.update({
         where: {
-          id:
-            lead.id,
+          id: lead.id,
         },
-
         data: {
-          assignedToId:
-            counselor.id,
+          assignedToId: counselor.id,
         },
-
         include: {
           assignedTo: {
             select: {
@@ -627,27 +712,40 @@ export class LeadService {
         },
       });
 
-    await createLeadActivity({
-      organizationId,
-      leadId,
-      userId:
-        currentUserId,
-      type:
-        ActivityType.ASSIGNED,
-      message:
-        `Lead assigned to ${counselor.name}`,
+      await createLeadActivity(
+        {
+          organizationId,
+          leadId,
+          userId: currentUserId,
+          type: ActivityType.ASSIGNED,
+          message: `Lead assigned to ${counselor.name}`,
+        },
+        tx
+      );
+
+      await notifyLeadAssigned(
+        {
+          organizationId,
+          userId: counselor.id,
+          leadId,
+          leadName: lead.name,
+        },
+        tx
+      );
+
+      return updatedLead;
     });
 
-    await notifyLeadAssigned({
+    await this.triggerAutomation({
+      event: AutomationEvent.LEAD_ASSIGNED,
       organizationId,
-      userId:
-        counselor.id,
-      leadId,
-      leadName:
-        lead.name,
+      leadId: assignedLead.id,
+      triggeredByUserId: currentUserId,
+      dedupeKey: `lead-assigned:${assignedLead.id}:${counselor.id}`,
+      metadata: { assignedToId: counselor.id },
     });
 
-    return updatedLead;
+    return assignedLead;
   }
 
   /**
@@ -671,18 +769,22 @@ export class LeadService {
     const oldStatus =
       lead.status;
 
-    const updatedLead =
-      await prisma.lead.update({
+    const syncedStage =
+      data.status === LeadStatus.ADMISSION_DONE
+        ? LeadStage.ADMISSION_DONE
+        : data.status === LeadStatus.LOST
+          ? LeadStage.LOST
+          : undefined;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedLead = await tx.lead.update({
         where: {
-          id:
-            lead.id,
+          id: lead.id,
         },
-
         data: {
-          status:
-            data.status,
+          status: data.status,
+          ...(syncedStage ? { stage: syncedStage } : {}),
         },
-
         include: {
           assignedTo: {
             select: {
@@ -694,31 +796,54 @@ export class LeadService {
         },
       });
 
-    await createLeadActivity({
-      organizationId,
-      leadId,
-      userId:
-        currentUserId,
-      type:
-        ActivityType.STATUS_CHANGED,
-      message:
-        `Status changed from ${oldStatus} to ${data.status}`,
+      await createLeadActivity(
+        {
+          organizationId,
+          leadId,
+          userId: currentUserId,
+          type: ActivityType.STATUS_CHANGED,
+          message: `Status changed from ${oldStatus} to ${data.status}`,
+        },
+        tx
+      );
+
+      if (lead.assignedToId) {
+        await notifyLeadStatusChanged(
+          {
+            organizationId,
+            userId: lead.assignedToId,
+            leadId,
+            leadName: lead.name,
+            status: data.status,
+          },
+          tx
+        );
+      }
+
+      return updatedLead;
     });
 
-    if (lead.assignedToId) {
-      await notifyLeadStatusChanged({
+    if (oldStatus !== data.status) {
+      await this.triggerAutomation({
+        event: AutomationEvent.LEAD_STATUS_CHANGED,
         organizationId,
-        userId:
-          lead.assignedToId,
-        leadId,
-        leadName:
-          lead.name,
-        status:
-          data.status,
+        leadId: updated.id,
+        triggeredByUserId: currentUserId,
+        metadata: { oldStatus, newStatus: data.status },
       });
+
+      if (data.status === LeadStatus.ADMISSION_DONE) {
+        await this.triggerAutomation({
+          event: AutomationEvent.ADMISSION_COMPLETED,
+          organizationId,
+          leadId: updated.id,
+          triggeredByUserId: currentUserId,
+          dedupeKey: `admission-completed:${updated.id}`,
+        });
+      }
     }
 
-    return updatedLead;
+    return updated;
   }
 
   /**
@@ -742,31 +867,68 @@ export class LeadService {
     const oldStage =
       lead.stage;
 
-    const updatedLead =
-      await prisma.lead.update({
-        where: {
-          id:
-            lead.id,
-        },
+    const syncedStatus =
+      data.stage === LeadStage.ADMISSION_DONE
+        ? LeadStatus.ADMISSION_DONE
+        : data.stage === LeadStage.LOST
+          ? LeadStatus.LOST
+          : undefined;
 
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedLead = await tx.lead.update({
+        where: {
+          id: lead.id,
+        },
         data: {
-          stage:
-            data.stage,
+          stage: data.stage,
+          ...(syncedStatus ? { status: syncedStatus } : {}),
+        },
+        include: {
+          assignedTo: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
         },
       });
 
-    await createLeadActivity({
-      organizationId,
-      leadId,
-      userId:
-        currentUserId,
-      type:
-        ActivityType.STATUS_CHANGED,
-      message:
-        `Stage changed from ${oldStage} to ${data.stage}`,
+      await createLeadActivity(
+        {
+          organizationId,
+          leadId,
+          userId: currentUserId,
+          type: ActivityType.STATUS_CHANGED,
+          message: `Stage changed from ${oldStage} to ${data.stage}`,
+        },
+        tx
+      );
+
+      return updatedLead;
     });
 
-    return updatedLead;
+    if (oldStage !== data.stage) {
+      await this.triggerAutomation({
+        event: AutomationEvent.LEAD_STAGE_CHANGED,
+        organizationId,
+        leadId: updated.id,
+        triggeredByUserId: currentUserId,
+        metadata: { oldStage, newStage: data.stage },
+      });
+
+      if (data.stage === LeadStage.ADMISSION_DONE) {
+        await this.triggerAutomation({
+          event: AutomationEvent.ADMISSION_COMPLETED,
+          organizationId,
+          leadId: updated.id,
+          triggeredByUserId: currentUserId,
+          dedupeKey: `admission-completed:${updated.id}`,
+        });
+      }
+    }
+
+    return updated;
   }
 
   /**
@@ -833,17 +995,14 @@ export class LeadService {
         leadId
       );
 
-    const leadNote =
-      await prisma.leadNote.create({
+    return prisma.$transaction(async (tx) => {
+      const leadNote = await tx.leadNote.create({
         data: {
           organizationId,
-          leadId:
-            lead.id,
-          userId:
-            currentUserId,
+          leadId: lead.id,
+          userId: currentUserId,
           note,
         },
-
         include: {
           user: {
             select: {
@@ -855,18 +1014,19 @@ export class LeadService {
         },
       });
 
-    await createLeadActivity({
-      organizationId,
-      leadId,
-      userId:
-        currentUserId,
-      type:
-        ActivityType.NOTE_ADDED,
-      message:
-        "Note added",
-    });
+      await createLeadActivity(
+        {
+          organizationId,
+          leadId,
+          userId: currentUserId,
+          type: ActivityType.NOTE_ADDED,
+          message: "Note added",
+        },
+        tx
+      );
 
-    return leadNote;
+      return leadNote;
+    });
   }
 
   /**
@@ -934,6 +1094,14 @@ export class LeadService {
       >
     >
   ) {
+    const MAX_CSV_IMPORT_ROWS = 2000;
+    if (leads.length > MAX_CSV_IMPORT_ROWS) {
+      throw new AppError(
+        `CSV import is limited to ${MAX_CSV_IMPORT_ROWS} rows per upload`,
+        400
+      );
+    }
+
     let imported =
       0;
 
@@ -1007,8 +1175,13 @@ export class LeadService {
    * Returns lead data formatted for CSV export.
    */
   async exportLeads(
-    organizationId: string
+    organizationId: string,
+    currentUserRole: Role
   ) {
+    if (currentUserRole !== Role.ADMIN) {
+      throw new AppError("Forbidden", 403);
+    }
+
     return prisma.lead.findMany({
       where: {
         organizationId,
@@ -1035,7 +1208,9 @@ export class LeadService {
    * Returns pipeline counts grouped by lead stage.
    */
   async getPipeline(
-    organizationId: string
+    organizationId: string,
+    currentUserId: string,
+    currentUserRole: Role
   ) {
     const pipeline =
       await prisma.lead.groupBy({
@@ -1043,9 +1218,11 @@ export class LeadService {
           "stage",
         ],
 
-        where: {
+        where: buildLeadAccessWhere({
           organizationId,
-        },
+          userId: currentUserId,
+          role: currentUserRole,
+        }),
 
         _count: {
           stage:
@@ -1073,33 +1250,13 @@ export class LeadService {
     currentUserRole: Role,
     leadId: string
   ) {
-    const where: Prisma.LeadWhereInput =
+    return findAccessibleLeadOrThrow(
       {
-        id:
-          leadId,
         organizationId,
-      };
-
-    if (
-      currentUserRole ===
-      Role.COUNSELOR
-    ) {
-      where.assignedToId =
-        currentUserId;
-    }
-
-    const lead =
-      await prisma.lead.findFirst({
-        where,
-      });
-
-    if (!lead) {
-      throw new AppError(
-        "Lead not found",
-        404
-      );
-    }
-
-    return lead;
+        userId: currentUserId,
+        role: currentUserRole,
+      },
+      leadId
+    );
   }
 }

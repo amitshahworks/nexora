@@ -7,11 +7,13 @@ import {
 export interface SendMessageInput {
   to: string;
   content: string;
+  config?: Record<string, unknown>;
 }
 
 export interface InitiateCallInput {
   to: string;
   purpose?: string;
+  config?: Record<string, unknown>;
 }
 
 export interface CommunicationProviderResult {

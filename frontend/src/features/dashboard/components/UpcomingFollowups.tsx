@@ -1,49 +1,37 @@
+import { Link } from "react-router-dom";
 import { Card } from "@/components/ui/card";
-
-interface Followup {
-  _id?: string;
-  title?: string;
-  leadName?: string;
-  scheduledAt?: string;
-}
+import type { DashboardFollowUp } from "../types/dashboard.types";
 
 interface Props {
-  followups: Followup[];
+  followups: DashboardFollowUp[];
 }
 
-export default function UpcomingFollowups({
-  followups,
-}: Props) {
+export default function UpcomingFollowups({ followups }: Props) {
   return (
     <Card className="p-6">
-      <h3 className="font-semibold mb-4">
-        Upcoming Followups
-      </h3>
+      <h3 className="mb-4 font-semibold">Today&apos;s Follow-ups</h3>
 
       {followups.length === 0 ? (
-        <p className="text-muted-foreground">
-          No upcoming followups
+        <p className="text-sm text-muted-foreground">
+          No follow-ups scheduled for today.
         </p>
       ) : (
         <div className="space-y-3">
           {followups.map((item) => (
-            <div
-              key={item._id}
-              className="p-3 rounded-lg bg-muted"
+            <Link
+              key={item.id}
+              to={`/leads/${item.lead.id}`}
+              className="block rounded-lg bg-muted/60 p-3 transition-colors hover:bg-muted"
             >
-              <p>
-                {item.title ||
-                  item.leadName}
+              <p className="font-medium">{item.title}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {item.lead.name}
+                {item.lead.phone ? ` · ${item.lead.phone}` : ""}
               </p>
-
-              {item.scheduledAt && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  {
-                    item.scheduledAt
-                  }
-                </p>
-              )}
-            </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Due {new Date(item.dueDate).toLocaleString()}
+              </p>
+            </Link>
           ))}
         </div>
       )}

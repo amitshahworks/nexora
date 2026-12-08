@@ -28,6 +28,8 @@ import {
 import {
   useAuthStore,
 } from "@/store/auth.store";
+import { AuthService } from "@/features/auth/services/auth.service";
+import { queryClient } from "@/services/queryClient";
 
 interface Props {
   compact?: boolean;
@@ -66,15 +68,21 @@ export default function UserDropdown({
     user?.role ===
       "SUPER_ADMIN";
 
-  const handleLogout = () => {
-    logout();
-
-    navigate(
-      "/auth/login",
-      {
-        replace: true,
-      }
-    );
+  const handleLogout = async () => {
+    try {
+      await AuthService.logout();
+    } catch {
+      // Clear local session even if the server token already expired.
+    } finally {
+      logout();
+      queryClient.clear();
+      navigate(
+        "/auth/login",
+        {
+          replace: true,
+        }
+      );
+    }
   };
 
   return (

@@ -1,13 +1,7 @@
-import {
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
-
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-
-import {
-  deleteDocument,
-} from "../api/deleteDocument";
+import { getApiErrorMessage } from "@/utils/apiError";
+import { deleteDocument } from "../api/deleteDocument";
 
 interface DeleteVariables {
   documentId: string;
@@ -15,44 +9,21 @@ interface DeleteVariables {
 }
 
 export function useDeleteDocument() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      documentId,
-    }: DeleteVariables) =>
-      deleteDocument({
-        documentId,
-      }),
-
-    onSuccess: (
-      _result,
-      variables
-    ) => {
-      toast.success(
-        "Document deleted successfully"
-      );
-
+    mutationFn: ({ documentId }: DeleteVariables) =>
+      deleteDocument({ documentId }),
+    onSuccess: (_result, variables) => {
+      toast.success("Document deleted successfully");
       queryClient.invalidateQueries({
-        queryKey: [
-          "lead-documents",
-          variables.leadId,
-        ],
+        queryKey: ["lead-documents", variables.leadId],
       });
-
-      queryClient.invalidateQueries({
-        queryKey: [
-          "lead",
-          variables.leadId,
-        ],
-      });
+      queryClient.invalidateQueries({ queryKey: ["lead", variables.leadId] });
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
     },
-
-    onError: () => {
-      toast.error(
-        "Failed to delete document"
-      );
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to delete document"));
     },
   });
 }

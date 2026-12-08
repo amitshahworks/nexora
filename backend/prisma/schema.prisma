@@ -30,6 +30,7 @@ enum LeadStatus {
 
 enum ActivityType {
   CREATED
+  UPDATED
   ASSIGNED
   STATUS_CHANGED
   NOTE_ADDED
@@ -233,6 +234,12 @@ model Lead {
   organization Organization @relation(fields: [organizationId], references: [id])
 
   assignedTo User? @relation("LeadAssignee", fields: [assignedToId], references: [id])
+
+  @@index([organizationId])
+  @@index([organizationId, assignedToId])
+  @@index([organizationId, status])
+  @@index([organizationId, stage])
+  @@index([organizationId, createdAt])
 }
 
 model LeadActivity {
@@ -255,6 +262,8 @@ model LeadActivity {
   lead Lead @relation(fields: [leadId], references: [id])
 
   user User? @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, leadId, createdAt])
 }
 
 model LeadNote {
@@ -275,6 +284,8 @@ model LeadNote {
   lead Lead @relation(fields: [leadId], references: [id])
 
   user User @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, leadId, createdAt])
 }
 
 model FollowUp {
@@ -301,6 +312,9 @@ model FollowUp {
   user User @relation(fields: [userId], references: [id])
 
   organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, status, dueDate])
+  @@index([organizationId, leadId, dueDate])
 }
 
 model Notification {
@@ -326,6 +340,8 @@ model Notification {
   organization Organization @relation(fields: [organizationId], references: [id])
 
   user User @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, userId, isRead, createdAt])
 }
 
 model LeadDocument {
@@ -342,6 +358,8 @@ model LeadDocument {
 
   organization Organization @relation(fields: [organizationId], references: [id])
   lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, leadId, createdAt])
 }
 
 model CommunicationProvider {

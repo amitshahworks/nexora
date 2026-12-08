@@ -69,10 +69,9 @@ export default function LeadDetailsPage() {
     isError,
   } = useLead(id);
 
-  const user =
-  useAuthStore(
-    (state) => state.user
-  );
+  const user = useAuthStore((state) => state.user);
+  const canEditLead =
+    user?.role === "ADMIN" || user?.role === "COUNSELOR";
 
   if (isLoading) {
     return (
@@ -152,11 +151,14 @@ export default function LeadDetailsPage() {
         leadId={lead.id}
         leadName={lead.name}
         phone={lead.phone}
+        leadStage={lead.stage}
+        leadStatus={lead.status}
         organizationName={
           user?.organizationName ??
           ""
         }
         counselorName={
+          lead.assignedTo?.name ??
           user?.name ??
           ""
         }
@@ -175,11 +177,13 @@ export default function LeadDetailsPage() {
               </p>
             </div>
 
-            <div className="w-full sm:w-auto">
-              <AddFollowupDialog
-                leadId={lead.id}
-              />
-            </div>
+            {canEditLead && (
+              <div className="w-full sm:w-auto">
+                <AddFollowupDialog
+                  leadId={lead.id}
+                />
+              </div>
+            )}
           </div>
 
           {lead.followUps.length === 0 ? (
@@ -239,11 +243,13 @@ export default function LeadDetailsPage() {
               </p>
             </div>
 
-            <div className="w-full sm:w-auto">
-              <AddLeadNoteDialog
-                leadId={lead.id}
-              />
-            </div>
+            {canEditLead && (
+              <div className="w-full sm:w-auto">
+                <AddLeadNoteDialog
+                  leadId={lead.id}
+                />
+              </div>
+            )}
           </div>
 
           {lead.LeadNotes.length === 0 ? (
@@ -348,11 +354,13 @@ export default function LeadDetailsPage() {
               </p>
             </div>
 
-            <div className="w-full sm:w-auto">
-              <UploadDocumentDialog
-                leadId={lead.id}
-              />
-            </div>
+            {canEditLead && (
+              <div className="w-full sm:w-auto">
+                <UploadDocumentDialog
+                  leadId={lead.id}
+                />
+              </div>
+            )}
           </div>
 
           <div className="min-w-0">

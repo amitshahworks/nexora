@@ -1,11 +1,6 @@
-import {
-  CommunicationStatus,
-} from "@prisma/client";
+import { CommunicationStatus } from "@prisma/client";
 
-import type {
-  CommunicationProviderAdapter,
-} from "../communication-provider.interface";
-
+import type { CommunicationProviderAdapter } from "../communication-provider.interface";
 import type {
   CommunicationProviderResult,
   InitiateCallInput,
@@ -18,27 +13,19 @@ export class MockCommunicationProvider
   async sendMessage(
     input: SendMessageInput
   ): Promise<CommunicationProviderResult> {
-    const providerReference =
-      `mock-message-${crypto.randomUUID()}`;
+    const providerReference = `mock-message-${crypto.randomUUID()}`;
 
-    console.log(
-      "Mock WhatsApp message sent",
-      {
-        to: input.to,
-        content:
-          input.content,
-        providerReference,
-      }
-    );
+    // Log only non-PII metadata in mock mode.
+    console.info("Mock WhatsApp message simulated", {
+      providerReference,
+    });
 
     return {
       providerReference,
-      status:
-        CommunicationStatus.SENT,
+      status: CommunicationStatus.SENT,
       metadata: {
         simulated: true,
-        recipient:
-          input.to,
+        recipient: input.to,
       },
     };
   }
@@ -46,30 +33,19 @@ export class MockCommunicationProvider
   async initiateCall(
     input: InitiateCallInput
   ): Promise<CommunicationProviderResult> {
-    const providerReference =
-      `mock-call-${crypto.randomUUID()}`;
+    const providerReference = `mock-call-${crypto.randomUUID()}`;
 
-    console.log(
-      "Mock voice call initiated",
-      {
-        to: input.to,
-        purpose:
-          input.purpose,
-        providerReference,
-      }
-    );
+    console.info("Mock voice call simulated", {
+      providerReference,
+    });
 
     return {
       providerReference,
-      status:
-        CommunicationStatus.PROCESSING,
+      status: CommunicationStatus.PROCESSING,
       metadata: {
         simulated: true,
-        recipient:
-          input.to,
-        purpose:
-          input.purpose ??
-          null,
+        recipient: input.to,
+        purpose: input.purpose ?? null,
       },
     };
   }

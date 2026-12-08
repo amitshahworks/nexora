@@ -40,11 +40,15 @@ export default function DeleteLeadDialog({
 
   const handleDelete =
     async () => {
-      await mutation.mutateAsync(
-        leadId
-      );
+      try {
+        await mutation.mutateAsync(
+          leadId
+        );
 
-      setOpen(false);
+        setOpen(false);
+      } catch {
+        // Error toast is handled by mutation hook.
+      }
     };
 
   return (

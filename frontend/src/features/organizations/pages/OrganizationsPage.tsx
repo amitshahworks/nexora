@@ -1,29 +1,31 @@
-import {
-  useState,
-} from "react";
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import PageHeader from "@/components/common/PageHeader";
-
 import AddOrganizationDialog from "../components/AddOrganizationDialog";
 import OrganizationFilters from "../components/OrganizationFilters";
 import OrganizationTable from "../components/OrganizationTable";
-
-import type {
-  Plan,
-} from "../types/organization.types";
+import type { Plan } from "../types/organization.types";
 
 export default function OrganizationsPage() {
-  const [search, setSearch] =
-    useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get("search") ?? "";
 
-  const [plan, setPlan] =
-    useState<Plan | "">("");
+  const [plan, setPlan] = useState<Plan | "">("");
+  const [isActive, setIsActive] = useState("");
+  const [page, setPage] = useState(1);
 
-  const [isActive, setIsActive] =
-    useState("");
-
-  const [page, setPage] =
-    useState(1);
+  function handleSearchChange(value: string) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set("search", value);
+        else next.delete("search");
+        return next;
+      },
+      { replace: true }
+    );
+  }
 
   return (
     <div className="space-y-6 p-6">
@@ -38,7 +40,7 @@ export default function OrganizationsPage() {
 
       <OrganizationFilters
         search={search}
-        setSearch={setSearch}
+        setSearch={handleSearchChange}
         plan={plan}
         setPlan={setPlan}
         isActive={isActive}

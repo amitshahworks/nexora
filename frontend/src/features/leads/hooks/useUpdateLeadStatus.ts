@@ -1,13 +1,7 @@
-import {
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
-
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-
-import {
-  updateLeadStatus,
-} from "../api/updateLeadStatus";
+import { getApiErrorMessage } from "@/utils/apiError";
+import { updateLeadStatus } from "../api/updateLeadStatus";
 
 interface Payload {
   leadId: string;
@@ -15,43 +9,23 @@ interface Payload {
 }
 
 export function useUpdateLeadStatus() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      leadId,
-      status,
-    }: Payload) =>
-      updateLeadStatus(
-        leadId,
-        status
-      ),
-
-    onSuccess: (
-      _,
-      variables
-    ) => {
-      toast.success(
-        "Status updated"
-      );
-
-      queryClient.invalidateQueries({
-        queryKey: [
-          "lead",
-          variables.leadId,
-        ],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["leads"],
-      });
+    mutationFn: ({ leadId, status }: Payload) =>
+      updateLeadStatus(leadId, status),
+    onSuccess: (_, variables) => {
+      toast.success("Status updated");
+      queryClient.invalidateQueries({ queryKey: ["lead", variables.leadId] });
+      queryClient.invalidateQueries({ queryKey: ["leads"] });
+      queryClient.invalidateQueries({ queryKey: ["lead-pipeline"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-pipeline"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-counselors"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
-
-    onError: () => {
-      toast.error(
-        "Failed to update status"
-      );
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to update status"));
     },
   });
 }

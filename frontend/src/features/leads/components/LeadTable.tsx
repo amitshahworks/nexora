@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+import { useAuthStore } from "@/store/auth.store";
 import DeleteLeadDialog
   from "./DeleteLeadDialog";
 
@@ -58,6 +59,10 @@ export default function LeadTable({
 }: Props) {
   const navigate =
     useNavigate();
+
+  const user = useAuthStore((state) => state.user);
+  const canEdit = user?.role === "ADMIN" || user?.role === "COUNSELOR";
+  const canDelete = user?.role === "ADMIN";
 
   const {
     data,
@@ -165,12 +170,19 @@ export default function LeadTable({
               (lead: Lead) => (
                 <TableRow
                   key={lead.id}
+                  tabIndex={0}
                   className="cursor-pointer"
                   onClick={() =>
                     navigate(
                       `/leads/${lead.id}`
                     )
                   }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      navigate(`/leads/${lead.id}`);
+                    }
+                  }}
                 >
                   <TableCell className="max-w-48 truncate font-medium">
                     {lead.name}
@@ -222,30 +234,34 @@ export default function LeadTable({
                         View
                       </Button>
 
-                      <div
-                        onClick={(event) =>
-                          event.stopPropagation()
-                        }
-                      >
-                        <EditLeadDialog
-                          lead={lead}
-                        />
-                      </div>
+                      {canEdit && (
+                        <div
+                          onClick={(event) =>
+                            event.stopPropagation()
+                          }
+                        >
+                          <EditLeadDialog
+                            lead={lead}
+                          />
+                        </div>
+                      )}
 
-                      <div
-                        onClick={(event) =>
-                          event.stopPropagation()
-                        }
-                      >
-                        <DeleteLeadDialog
-                          leadId={
-                            lead.id
+                      {canDelete && (
+                        <div
+                          onClick={(event) =>
+                            event.stopPropagation()
                           }
-                          leadName={
-                            lead.name
-                          }
-                        />
-                      </div>
+                        >
+                          <DeleteLeadDialog
+                            leadId={
+                              lead.id
+                            }
+                            leadName={
+                              lead.name
+                            }
+                          />
+                        </div>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -260,7 +276,7 @@ export default function LeadTable({
           <p className="text-center text-sm text-muted-foreground sm:text-left">
             Page{" "}
             {pagination.page} of{" "}
-            {pagination.totalPages}
+            {pagination.totalPages || 1}
           </p>
 
           <div className="grid grid-cols-2 gap-2 sm:flex">

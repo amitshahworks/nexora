@@ -1,22 +1,22 @@
+import { useEffect, useState } from "react";
 import {
   Building2,
-  Database,
   LogOut,
+  MessageCircle,
   Moon,
+  Plus,
   Server,
   Shield,
   Sun,
+  Trash2,
   User,
 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
-import {
-  useNavigate,
-} from "react-router-dom";
-
-import {
-  Button,
-} from "@/components/ui/button";
-
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -24,59 +24,216 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-
 import {
-  useAuthStore,
-} from "@/store/auth.store";
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { AuthService } from "@/features/auth/services/auth.service";
+import {
+  createCommunicationProvider,
+  deleteCommunicationProvider,
+  getCommunicationProviders,
+  updateCommunicationProvider,
+} from "@/features/communication/api/providers";
+import type {
+  CommunicationChannel,
+  CommunicationProvider,
+} from "@/features/communication/types/communication.types";
+import { api } from "@/services/api";
+import { queryClient } from "@/services/queryClient";
+import { useAuthStore } from "@/store/auth.store";
+import { getApiErrorMessage } from "@/utils/apiError";
 
 export default function SettingsPage() {
-  const navigate =
-    useNavigate();
+  const navigate = useNavigate();
+  const rqClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const logout = useAuthStore((state) => state.logout);
 
-  const user =
-    useAuthStore(
-      (state) => state.user
-    );
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const isAdmin = user?.role === "ADMIN";
 
-  const logout =
-    useAuthStore(
-      (state) => state.logout
-    );
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    typeof document !== "undefined" &&
+    document.documentElement.classList.contains("dark")
+      ? "dark"
+      : "light"
+  );
 
-  const isSuperAdmin =
-    user?.role ===
-    "SUPER_ADMIN";
+  const [providerModalOpen, setProviderModalOpen] = useState(false);
+  const [providerName, setProviderName] = useState("");
+  const [providerChannel, setProviderChannel] =
+    useState<CommunicationChannel>("WHATSAPP");
+  const [providerType, setProviderType] =
+    useState<CommunicationProvider>("MOCK");
+  const [metaToken, setMetaToken] = useState("");
+  const [metaPhoneId, setMetaPhoneId] = useState("");
+  const [twilioSid, setTwilioSid] = useState("");
+  const [twilioToken, setTwilioToken] = useState("");
+  const [twilioFrom, setTwilioFrom] = useState("");
+  const [aiOpenAiKey, setAiOpenAiKey] = useState("");
+  const [aiGeminiKey, setAiGeminiKey] = useState("");
 
-  function handleLogout() {
-    logout();
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try {
+      localStorage.setItem("nexora-theme", theme);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [theme]);
 
-    navigate(
-      "/auth/login",
-      {
-        replace: true,
+  const { data: me } = useQuery({
+    queryKey: ["users", "me"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await api.get("/users/me");
+      return res.data.data as {
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+        organization?: {
+          id: string;
+          name: string;
+          slug: string;
+          plan?: string;
+        } | null;
+      };
+    },
+  });
+
+  const { data: platformHealth } = useQuery({
+    queryKey: ["platform-health"],
+    enabled: isSuperAdmin,
+    queryFn: async () => {
+      const res = await api.get("/platform-dashboard/health");
+      return res.data.data as {
+        overallStatus: string;
+        services: {
+          api: { status: string; message: string };
+          database: { status: string; message: string };
+        };
+        runtime: { environment: string; nodeVersion: string };
+      };
+    },
+  });
+
+  const { data: providers = [] } = useQuery({
+    queryKey: ["communication-providers"],
+    enabled: isAdmin,
+    queryFn: getCommunicationProviders,
+  });
+
+  const createProviderMutation = useMutation({
+    mutationFn: () => {
+      const config: Record<string, unknown> = {};
+      if (providerType === "META") {
+        config.accessToken = metaToken.trim();
+        config.phoneNumberId = metaPhoneId.trim();
+      } else if (providerType === "TWILIO") {
+        config.accountSid = twilioSid.trim();
+        config.authToken = twilioToken.trim();
+        if (providerChannel === "WHATSAPP") {
+          config.whatsappFrom = twilioFrom.trim();
+        } else {
+          config.fromNumber = twilioFrom.trim();
+        }
       }
-    );
+      if (providerChannel === "VOICE") {
+        if (aiOpenAiKey.trim()) {
+          config.openaiApiKey = aiOpenAiKey.trim();
+        }
+        if (aiGeminiKey.trim()) {
+          config.geminiApiKey = aiGeminiKey.trim();
+        }
+      }
+      return createCommunicationProvider({
+        name: providerName.trim(),
+        channel: providerChannel,
+        provider: providerType,
+        isDefault: true,
+        isActive: true,
+        config,
+      });
+    },
+    onSuccess: () => {
+      toast.success("Communication provider configured");
+      rqClient.invalidateQueries({ queryKey: ["communication-providers"] });
+      setProviderModalOpen(false);
+      setProviderName("");
+      setMetaToken("");
+      setMetaPhoneId("");
+      setTwilioSid("");
+      setTwilioToken("");
+      setTwilioFrom("");
+      setAiOpenAiKey("");
+      setAiGeminiKey("");
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to save provider"));
+    },
+  });
+
+  const toggleProviderMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      updateCommunicationProvider(id, { isActive }),
+    onSuccess: () => {
+      toast.success("Provider updated");
+      rqClient.invalidateQueries({ queryKey: ["communication-providers"] });
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to update provider"));
+    },
+  });
+
+  const deleteProviderMutation = useMutation({
+    mutationFn: deleteCommunicationProvider,
+    onSuccess: () => {
+      toast.success("Provider removed");
+      rqClient.invalidateQueries({ queryKey: ["communication-providers"] });
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to delete provider"));
+    },
+  });
+
+  async function handleLogout() {
+    try {
+      await AuthService.logout();
+    } catch {
+      // Clear local session even if server token expired.
+    } finally {
+      logout();
+      queryClient.clear();
+      navigate("/auth/login", { replace: true });
+    }
   }
 
   return (
     <div className="space-y-6">
       <div>
         <p className="text-sm font-medium text-primary">
-          {isSuperAdmin
-            ? "Platform administration"
-            : "Workspace preferences"}
+          {isSuperAdmin ? "Platform administration" : "Workspace preferences"}
         </p>
-
         <h1 className="page-heading mt-1">
-          {isSuperAdmin
-            ? "Platform Settings"
-            : "Settings"}
+          {isSuperAdmin ? "Platform Settings" : "Settings"}
         </h1>
-
         <p className="page-description">
           {isSuperAdmin
-            ? "Review your platform account, deployment information, and security controls."
-            : "Manage your account, organization context, and application preferences."}
+            ? "Review your platform account, runtime status, and security controls."
+            : "Manage your account, appearance, and communication providers."}
         </p>
       </div>
 
@@ -87,35 +244,20 @@ export default function SettingsPage() {
               <User size={18} />
               Profile
             </CardTitle>
-
-            <CardDescription>
-              Logged-in account information.
-            </CardDescription>
+            <CardDescription>Logged-in account information.</CardDescription>
           </CardHeader>
-
           <CardContent className="space-y-4">
             <SettingValue
               label="Name"
-              value={
-                user?.name ??
-                "Not available"
-              }
+              value={me?.name ?? user?.name ?? "Not available"}
             />
-
             <SettingValue
               label="Email"
-              value={
-                user?.email ??
-                "Not available"
-              }
+              value={me?.email ?? user?.email ?? "Not available"}
             />
-
             <SettingValue
               label="Role"
-              value={
-                user?.role ??
-                "Not available"
-              }
+              value={me?.role ?? user?.role ?? "Not available"}
             />
           </CardContent>
         </Card>
@@ -125,33 +267,24 @@ export default function SettingsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Server size={18} />
-                Platform
+                Platform Runtime
               </CardTitle>
-
               <CardDescription>
-                Current NEXORA environment information.
+                Live API and database connectivity status.
               </CardDescription>
             </CardHeader>
-
             <CardContent className="space-y-4">
               <SettingValue
-                label="Application"
-                value="NEXORA"
+                label="Overall Status"
+                value={platformHealth?.overallStatus ?? "Checking..."}
               />
-
               <SettingValue
                 label="Environment"
-                value="Production"
+                value={platformHealth?.runtime.environment ?? "Unknown"}
               />
-
               <SettingValue
-                label="Version"
-                value="v1.0.0"
-              />
-
-              <SettingValue
-                label="Scope"
-                value="Multi-tenant platform"
+                label="Database"
+                value={platformHealth?.services.database.message ?? "Checking..."}
               />
             </CardContent>
           </Card>
@@ -162,32 +295,37 @@ export default function SettingsPage() {
                 <Building2 size={18} />
                 Organization
               </CardTitle>
-
-              <CardDescription>
-                Current workspace information.
-              </CardDescription>
+              <CardDescription>Current workspace information.</CardDescription>
             </CardHeader>
-
             <CardContent className="space-y-4">
               <SettingValue
                 label="Organization"
                 value={
+                  me?.organization?.name ??
                   user?.organizationName ??
                   "Not available"
                 }
               />
-
               <SettingValue
                 label="Workspace slug"
                 value={
+                  me?.organization?.slug ??
                   user?.organizationSlug ??
                   "Not available"
                 }
               />
-
+              <SettingValue
+                label="Subscription Plan"
+                value={
+                  me?.organization?.plan ??
+                  user?.organizationPlan ??
+                  "FREE"
+                }
+              />
               <SettingValue
                 label="Organization ID"
                 value={
+                  me?.organization?.id ??
                   user?.organizationId ??
                   "Not available"
                 }
@@ -203,104 +341,124 @@ export default function SettingsPage() {
               <Sun size={18} />
               Appearance
             </CardTitle>
-
             <CardDescription>
-              Theme controls are planned for a future release.
+              Switch between light and dark display themes.
             </CardDescription>
           </CardHeader>
-
           <CardContent>
             <div className="grid grid-cols-2 gap-3 sm:flex">
               <Button
                 type="button"
-                variant="outline"
-                disabled
+                variant={theme === "light" ? "default" : "outline"}
+                onClick={() => setTheme("light")}
               >
-                <Sun size={16} />
+                <Sun size={16} className="mr-2" />
                 Light
               </Button>
-
               <Button
                 type="button"
-                variant="outline"
-                disabled
+                variant={theme === "dark" ? "default" : "outline"}
+                onClick={() => setTheme("dark")}
               >
-                <Moon size={16} />
+                <Moon size={16} className="mr-2" />
                 Dark
               </Button>
             </div>
           </CardContent>
         </Card>
 
-        {isSuperAdmin && (
+        {isAdmin && (
           <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Database size={18} />
-                Infrastructure
-              </CardTitle>
-
-              <CardDescription>
-                Production services used by the platform.
-              </CardDescription>
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <MessageCircle size={18} />
+                  Communication Providers
+                </CardTitle>
+                <CardDescription>
+                  Configure Mock, Meta WhatsApp, or Twilio providers.
+                </CardDescription>
+              </div>
+              <Button size="sm" onClick={() => setProviderModalOpen(true)}>
+                <Plus size={15} className="mr-1.5" />
+                Add
+              </Button>
             </CardHeader>
-
-            <CardContent className="space-y-4">
-              <SettingValue
-                label="Frontend"
-                value="Vercel"
-              />
-
-              <SettingValue
-                label="Backend"
-                value="Render"
-              />
-
-              <SettingValue
-                label="Database"
-                value="Neon PostgreSQL"
-              />
+            <CardContent className="space-y-3">
+              {providers.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No providers configured. Add a Mock or live provider to send
+                  WhatsApp messages or place calls.
+                </p>
+              ) : (
+                providers.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium">{p.name}</p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        <Badge variant="outline">{p.channel}</Badge>
+                        <Badge variant="secondary">{p.provider}</Badge>
+                        {p.isDefault && <Badge>Default</Badge>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={toggleProviderMutation.isPending}
+                        onClick={() =>
+                          toggleProviderMutation.mutate({
+                            id: p.id,
+                            isActive: !p.isActive,
+                          })
+                        }
+                      >
+                        {p.isActive ? "Disable" : "Enable"}
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="destructive"
+                        aria-label="Delete provider"
+                        disabled={deleteProviderMutation.isPending}
+                        onClick={() => deleteProviderMutation.mutate(p.id)}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         )}
 
-        <Card
-          className={
-            isSuperAdmin
-              ? "lg:col-span-2"
-              : undefined
-          }
-        >
+        <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Shield size={18} />
               Security
             </CardTitle>
-
             <CardDescription>
-              End the current authenticated session.
+              End the current authenticated session and revoke your refresh
+              token.
             </CardDescription>
           </CardHeader>
-
           <CardContent>
             <div className="flex flex-col gap-4 rounded-2xl border border-destructive/15 bg-destructive/5 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="font-medium">
-                  Logout from NEXORA
-                </p>
-
+                <p className="font-medium">Logout from NEXORA</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   You will need to sign in again to access the dashboard.
                 </p>
               </div>
-
               <Button
                 type="button"
                 variant="destructive"
                 className="w-full sm:w-auto"
-                onClick={
-                  handleLogout
-                }
+                onClick={handleLogout}
               >
                 <LogOut size={16} />
                 Logout
@@ -309,6 +467,171 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={providerModalOpen} onOpenChange={setProviderModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Configure Communication Provider</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <label className="text-sm font-medium">Display Name</label>
+              <Input
+                value={providerName}
+                onChange={(e) => setProviderName(e.target.value)}
+                placeholder="Primary WhatsApp"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-sm font-medium">Channel</label>
+                <Select
+                  value={providerChannel}
+                  onValueChange={(v) =>
+                    setProviderChannel(v as CommunicationChannel)
+                  }
+                >
+                  <SelectTrigger className="mt-1.5 w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
+                    <SelectItem value="VOICE">Voice</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium">Provider</label>
+                <Select
+                  value={providerType}
+                  onValueChange={(v) =>
+                    setProviderType(v as CommunicationProvider)
+                  }
+                >
+                  <SelectTrigger className="mt-1.5 w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="MOCK">Mock (Simulated)</SelectItem>
+                    {providerChannel === "WHATSAPP" && (
+                      <SelectItem value="META">Meta Cloud API</SelectItem>
+                    )}
+                    <SelectItem value="TWILIO">Twilio</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {providerType === "META" && (
+              <>
+                <div>
+                  <label className="text-sm font-medium">Phone Number ID</label>
+                  <Input
+                    value={metaPhoneId}
+                    onChange={(e) => setMetaPhoneId(e.target.value)}
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">Access Token</label>
+                  <Input
+                    type="password"
+                    value={metaToken}
+                    onChange={(e) => setMetaToken(e.target.value)}
+                    className="mt-1.5"
+                  />
+                </div>
+              </>
+            )}
+
+            {providerType === "TWILIO" && (
+              <>
+                <div>
+                  <label className="text-sm font-medium">Account SID</label>
+                  <Input
+                    value={twilioSid}
+                    onChange={(e) => setTwilioSid(e.target.value)}
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">Auth Token</label>
+                  <Input
+                    type="password"
+                    value={twilioToken}
+                    onChange={(e) => setTwilioToken(e.target.value)}
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">
+                    {providerChannel === "WHATSAPP"
+                      ? "WhatsApp Sender Number"
+                      : "Voice Caller ID Number"}
+                  </label>
+                  <Input
+                    value={twilioFrom}
+                    onChange={(e) => setTwilioFrom(e.target.value)}
+                    placeholder="+14155238886"
+                    className="mt-1.5"
+                  />
+                </div>
+              </>
+            )}
+
+            {providerChannel === "VOICE" && (
+              <>
+                <div>
+                  <label className="text-sm font-medium">
+                    OpenAI API Key (optional, for live AI calling)
+                  </label>
+                  <Input
+                    type="password"
+                    value={aiOpenAiKey}
+                    onChange={(e) => setAiOpenAiKey(e.target.value)}
+                    placeholder="sk-... (optional)"
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">
+                    Gemini API Key (optional, alternative AI provider)
+                  </label>
+                  <Input
+                    type="password"
+                    value={aiGeminiKey}
+                    onChange={(e) => setAiGeminiKey(e.target.value)}
+                    placeholder="AIza... (optional)"
+                    className="mt-1.5"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setProviderModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                providerName.trim().length < 2 ||
+                createProviderMutation.isPending
+              }
+              onClick={() => createProviderMutation.mutate()}
+            >
+              {createProviderMutation.isPending ? "Saving..." : "Save Provider"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -329,13 +652,10 @@ function SettingValue({
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
-
       <p
         className={[
           "mt-1 font-medium",
-          breakValue
-            ? "break-all text-sm"
-            : "",
+          breakValue ? "break-all text-sm" : "",
         ].join(" ")}
       >
         {value}

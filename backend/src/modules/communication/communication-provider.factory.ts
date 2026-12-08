@@ -5,38 +5,34 @@
  * implementations directly.
  */
 
-import {
-  CommunicationProviderType,
-} from "@prisma/client";
+import { CommunicationProviderType } from "@prisma/client";
 
-import type {
-  CommunicationProviderAdapter,
-} from "./communication-provider.interface";
-
-import {
-  MockCommunicationProvider,
-} from "./providers/mock-communication.provider";
+import type { CommunicationProviderAdapter } from "./communication-provider.interface";
+import { MockCommunicationProvider } from "./providers/mock-communication.provider";
+import { MetaWhatsAppProvider } from "./providers/meta-whatsapp.provider";
+import { TwilioCommunicationProvider } from "./providers/twilio-communication.provider";
 
 export class CommunicationProviderFactory {
   static create(
-    provider:
-      CommunicationProviderType
+    provider: CommunicationProviderType
   ): CommunicationProviderAdapter {
     switch (provider) {
       case CommunicationProviderType.MOCK:
         return new MockCommunicationProvider();
 
       case CommunicationProviderType.META:
+        return new MetaWhatsAppProvider();
+
       case CommunicationProviderType.TWILIO:
+        return new TwilioCommunicationProvider();
+
       case CommunicationProviderType.EXOTEL:
         throw new Error(
-          `${provider} communication provider is not implemented yet`
+          "EXOTEL communication provider adapter is not implemented"
         );
 
       default:
-        throw new Error(
-          "Unsupported communication provider"
-        );
+        throw new Error("Unsupported communication provider");
     }
   }
 }

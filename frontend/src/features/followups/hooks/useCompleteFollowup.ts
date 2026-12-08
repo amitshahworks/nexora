@@ -1,13 +1,7 @@
-import {
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
-
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-
-import {
-  completeFollowup,
-} from "../api/getFollowups";
+import { getApiErrorMessage } from "@/utils/apiError";
+import { completeFollowup } from "../api/getFollowups";
 
 interface CompleteFollowupInput {
   followupId: string;
@@ -15,43 +9,26 @@ interface CompleteFollowupInput {
 }
 
 export function useCompleteFollowup() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      followupId,
-    }: CompleteFollowupInput) =>
-      completeFollowup(
-        followupId
-      ),
-
-    onSuccess: (
-      _response,
-      variables
-    ) => {
-      toast.success(
-        "Follow-up completed"
-      );
-
+    mutationFn: ({ followupId }: CompleteFollowupInput) =>
+      completeFollowup(followupId),
+    onSuccess: (_response, variables) => {
+      toast.success("Follow-up completed");
+      queryClient.invalidateQueries({ queryKey: ["followups"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({
-        queryKey: ["followups"],
+        queryKey: ["dashboard-overdue-followups"],
       });
-
       if (variables.leadId) {
         queryClient.invalidateQueries({
-          queryKey: [
-            "lead",
-            variables.leadId,
-          ],
+          queryKey: ["lead", variables.leadId],
         });
       }
     },
-
-    onError: () => {
-      toast.error(
-        "Failed to complete follow-up"
-      );
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to complete follow-up"));
     },
   });
 }

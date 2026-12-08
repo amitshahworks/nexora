@@ -6,6 +6,7 @@
  * management flows.
  */
 
+import { randomBytes } from "node:crypto";
 import { PrismaClient, Role } from "@prisma/client";
 
 import { hashPassword } from "./helpers";
@@ -18,6 +19,24 @@ type SeedOrganization = {
 
 type SeedOrganizations = Record<string, SeedOrganization>;
 
+function getSeedPassword(envKey: string): string {
+  const configured =
+    process.env[envKey]?.trim() ||
+    process.env.SEED_DEFAULT_PASSWORD?.trim();
+  if (configured && configured.length >= 8) {
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      `${envKey} or SEED_DEFAULT_PASSWORD must be configured when seeding.`
+    );
+  }
+
+  // Generate an ephemeral local-dev password if no env override was supplied.
+  return randomBytes(16).toString("hex");
+}
+
 async function createSeedUser(
   prisma: PrismaClient,
   data: {
@@ -28,8 +47,10 @@ async function createSeedUser(
     role: Role;
   }
 ) {
-  return prisma.user.create({
-    data: {
+  return prisma.user.upsert({
+    where: { email: data.email },
+    update: {},
+    create: {
       organizationId: data.organizationId ?? null,
       name: data.name,
       email: data.email,
@@ -43,11 +64,14 @@ export async function seedUsers(
   prisma: PrismaClient,
   organizations: SeedOrganizations
 ) {
+  const superAdminPassword = getSeedPassword("SEED_SUPER_ADMIN_PASSWORD");
+  const defaultPassword = getSeedPassword("SEED_DEFAULT_PASSWORD");
+
   const superAdmin = await createSeedUser(prisma, {
     organizationId: null,
     name: "Super Admin",
     email: "superadmin@nexora.ai",
-    password: "Super@123",
+    password: superAdminPassword,
     role: Role.SUPER_ADMIN,
   });
 
@@ -59,7 +83,7 @@ export async function seedUsers(
     organizationId: nexoraUniversity.id,
     name: "Nexora University Admin",
     email: "admin@nexorauniversity.edu",
-    password: "Admin@123",
+    password: defaultPassword,
     role: Role.ADMIN,
   });
 
@@ -67,7 +91,7 @@ export async function seedUsers(
     organizationId: nexoraUniversity.id,
     name: "Rahul Patel",
     email: "rahul@nexorauniversity.edu",
-    password: "Counselor@123",
+    password: defaultPassword,
     role: Role.COUNSELOR,
   });
 
@@ -75,7 +99,7 @@ export async function seedUsers(
     organizationId: nexoraUniversity.id,
     name: "Sneha Shah",
     email: "sneha@nexorauniversity.edu",
-    password: "Counselor@234",
+    password: defaultPassword,
     role: Role.COUNSELOR,
   });
 
@@ -83,7 +107,7 @@ export async function seedUsers(
     organizationId: nexoraUniversity.id,
     name: "Nexora Viewer",
     email: "viewer@nexorauniversity.edu",
-    password: "Viewer@123",
+    password: defaultPassword,
     role: Role.VIEWER,
   });
 
@@ -91,7 +115,7 @@ export async function seedUsers(
     organizationId: brightFuture.id,
     name: "Bright Future Admin",
     email: "admin@brightfuture.edu",
-    password: "Admin@234",
+    password: defaultPassword,
     role: Role.ADMIN,
   });
 
@@ -99,7 +123,7 @@ export async function seedUsers(
     organizationId: brightFuture.id,
     name: "Priya Sharma",
     email: "priya@brightfuture.edu",
-    password: "Counselor@345",
+    password: defaultPassword,
     role: Role.COUNSELOR,
   });
 
@@ -107,7 +131,7 @@ export async function seedUsers(
     organizationId: brightFuture.id,
     name: "Jay Mehta",
     email: "jay@brightfuture.edu",
-    password: "Counselor@456",
+    password: defaultPassword,
     role: Role.COUNSELOR,
   });
 
@@ -115,7 +139,7 @@ export async function seedUsers(
     organizationId: brightFuture.id,
     name: "Bright Future Viewer",
     email: "viewer@brightfuture.edu",
-    password: "Viewer@234",
+    password: defaultPassword,
     role: Role.VIEWER,
   });
 
@@ -123,7 +147,7 @@ export async function seedUsers(
     organizationId: globalTech.id,
     name: "Global Tech Admin",
     email: "admin@globaltech.edu",
-    password: "Admin@345",
+    password: defaultPassword,
     role: Role.ADMIN,
   });
 
@@ -131,7 +155,7 @@ export async function seedUsers(
     organizationId: globalTech.id,
     name: "Riya Joshi",
     email: "riya@globaltech.edu",
-    password: "Counselor@567",
+    password: defaultPassword,
     role: Role.COUNSELOR,
   });
 
@@ -139,7 +163,7 @@ export async function seedUsers(
     organizationId: globalTech.id,
     name: "Amit Verma",
     email: "amit@globaltech.edu",
-    password: "Counselor@678",
+    password: defaultPassword,
     role: Role.COUNSELOR,
   });
 
@@ -147,7 +171,7 @@ export async function seedUsers(
     organizationId: globalTech.id,
     name: "Global Tech Viewer",
     email: "viewer@globaltech.edu",
-    password: "Viewer@345",
+    password: defaultPassword,
     role: Role.VIEWER,
   });
 

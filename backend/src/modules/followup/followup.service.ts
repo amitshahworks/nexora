@@ -1,50 +1,38 @@
-import {FollowUpStatus, NotificationType} from "@prisma/client";
+import { FollowUpStatus, NotificationEntity, NotificationType, Prisma } from "@prisma/client";
+
 import { createNotification } from "../notification/notification.helper";
+import { AutomationExecutor } from "../automation/automation.executor";
+import { AutomationEvent } from "../automation/automation.events";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/app-error";
-
 import {
-  CreateFollowUpInput,
-} from "./followup.types";
+  buildFollowUpAccessWhere,
+  findAccessibleLeadOrThrow,
+  LeadAccessContext,
+} from "../lead/lead.helper";
+
+import { CreateFollowUpInput } from "./followup.types";
 
 export class FollowUpService {
+  private automationExecutor = new AutomationExecutor();
 
   async createFollowUp(
-    organizationId: string,
+    context: LeadAccessContext,
     leadId: string,
-    userId: string,
     data: CreateFollowUpInput
   ) {
+    const lead = await findAccessibleLeadOrThrow(context, leadId);
 
-    const lead =
-      await prisma.lead.findFirst({
-        where: {
-          id: leadId,
-          organizationId,
-        },
-      });
-
-    if (!lead) {
-      throw new AppError(
-        "Lead not found",
-        404
-      );
-    }
-
-    const followUp =
-      await prisma.followUp.create({
+    const followUp = await prisma.$transaction(async (tx) => {
+      const createdFollowUp = await tx.followUp.create({
         data: {
-          organizationId,
-          leadId,
-          userId,
-
+          organizationId: context.organizationId,
+          leadId: lead.id,
+          userId: context.userId,
           title: data.title,
           notes: data.notes,
-          dueDate: new Date(
-            data.dueDate
-          ),
+          dueDate: new Date(data.dueDate),
         },
-
         include: {
           user: {
             select: {
@@ -53,7 +41,6 @@ export class FollowUpService {
               email: true,
             },
           },
-
           lead: {
             select: {
               id: true,
@@ -64,33 +51,45 @@ export class FollowUpService {
       });
 
       await createNotification({
-      organizationId,
+        organizationId: context.organizationId,
+        userId: lead.assignedToId ?? context.userId,
+        title: "New Follow Up",
+        message: `Follow up created for ${lead.name}`,
+        type: NotificationType.FOLLOWUP_DUE,
+        entityType: NotificationEntity.FOLLOWUP,
+        entityId: createdFollowUp.id,
+      }, tx);
 
-      userId,
-
-      title: "New Follow Up",
-
-      message:
-        `Follow up created for ${lead.name}`,
-
-      type:
-        NotificationType.FOLLOWUP_DUE,
+      return createdFollowUp;
     });
+
+    try {
+      await this.automationExecutor.execute({
+        event: AutomationEvent.FOLLOWUP_CREATED,
+        organizationId: context.organizationId,
+        leadId: lead.id,
+        triggeredByUserId: context.userId,
+        dedupeKey: `followup-created:${followUp.id}`,
+      });
+    } catch (error) {
+      console.error("FOLLOWUP_CREATED automation failed", {
+        organizationId: context.organizationId,
+        leadId: lead.id,
+        error,
+      });
+    }
 
     return followUp;
   }
 
   async getLeadFollowUps(
-    organizationId: string,
+    context: LeadAccessContext,
     leadId: string
   ) {
+    await findAccessibleLeadOrThrow(context, leadId);
 
     return prisma.followUp.findMany({
-      where: {
-        organizationId,
-        leadId,
-      },
-
+      where: buildFollowUpAccessWhere(context, { leadId }),
       include: {
         user: {
           select: {
@@ -99,7 +98,6 @@ export class FollowUpService {
             email: true,
           },
         },
-
         lead: {
           select: {
             id: true,
@@ -107,7 +105,6 @@ export class FollowUpService {
           },
         },
       },
-
       orderBy: {
         dueDate: "asc",
       },
@@ -115,35 +112,22 @@ export class FollowUpService {
   }
 
   async updateFollowUpStatus(
-    organizationId: string,
+    context: LeadAccessContext,
     followUpId: string,
     status: FollowUpStatus
   ) {
-
-    const followUp =
-      await prisma.followUp.findFirst({
-        where: {
-          id: followUpId,
-          organizationId,
-        },
-      });
-
-    if (!followUp) {
-      throw new AppError(
-        "Follow up not found",
-        404
-      );
-    }
+    const followUp = await this.findAccessibleFollowUp(context, followUpId);
 
     return prisma.followUp.update({
       where: {
-        id: followUpId,
+        id: followUp.id,
       },
-
       data: {
         status,
+        ...(status === FollowUpStatus.PENDING
+          ? { notificationSent: false, overdueReminderSent: false }
+          : {}),
       },
-
       include: {
         user: {
           select: {
@@ -152,7 +136,6 @@ export class FollowUpService {
             email: true,
           },
         },
-
         lead: {
           select: {
             id: true,
@@ -163,14 +146,9 @@ export class FollowUpService {
     });
   }
 
-  async getAllFollowUps(
-    organizationId: string
-  ) {
+  async getAllFollowUps(context: LeadAccessContext) {
     return prisma.followUp.findMany({
-      where: {
-        organizationId,
-      },
-
+      where: buildFollowUpAccessWhere(context),
       include: {
         lead: {
           select: {
@@ -179,7 +157,6 @@ export class FollowUpService {
             phone: true,
           },
         },
-
         user: {
           select: {
             id: true,
@@ -187,16 +164,13 @@ export class FollowUpService {
           },
         },
       },
-
       orderBy: {
         dueDate: "asc",
       },
     });
   }
 
-  async getTodayFollowUps(
-    organizationId: string
-  ) {
+  async getTodayFollowUps(context: LeadAccessContext) {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
 
@@ -204,111 +178,142 @@ export class FollowUpService {
     end.setHours(23, 59, 59, 999);
 
     return prisma.followUp.findMany({
-      where: {
-        organizationId,
+      where: buildFollowUpAccessWhere(context, {
         dueDate: {
           gte: start,
           lte: end,
         },
         status: FollowUpStatus.PENDING,
-      },
-
+      }),
       include: {
-        lead: true,
-        user: true,
+        lead: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            status: true,
+            stage: true,
+          },
+        },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
       },
-
       orderBy: {
         dueDate: "asc",
       },
     });
   }
 
-  async getUpcomingFollowUps(
-    organizationId: string
-  ) {
+  async getUpcomingFollowUps(context: LeadAccessContext) {
     return prisma.followUp.findMany({
-      where: {
-        organizationId,
+      where: buildFollowUpAccessWhere(context, {
         dueDate: {
           gt: new Date(),
         },
         status: FollowUpStatus.PENDING,
-      },
-
+      }),
       include: {
-        lead: true,
-        user: true,
+        lead: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            status: true,
+            stage: true,
+          },
+        },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
       },
-
       orderBy: {
         dueDate: "asc",
       },
     });
   }
 
-  async getOverdueFollowUps(
-    organizationId: string
-  ) {
+  async getOverdueFollowUps(context: LeadAccessContext) {
     return prisma.followUp.findMany({
-      where: {
-        organizationId,
+      where: buildFollowUpAccessWhere(context, {
         dueDate: {
           lt: new Date(),
         },
         status: FollowUpStatus.PENDING,
-      },
-
+      }),
       include: {
-        lead: true,
-        user: true,
+        lead: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            status: true,
+            stage: true,
+          },
+        },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
       },
-
       orderBy: {
         dueDate: "asc",
       },
     });
   }
 
-  async deleteFollowUp(
-    organizationId: string,
-    followUpId: string
-  ) {
-    const followUp =
-      await prisma.followUp.findFirst({
-        where: {
-          id: followUpId,
-          organizationId,
-        },
-      });
-
-    if (!followUp) {
-      throw new AppError(
-        "Follow up not found",
-        404
-      );
-    }
+  async deleteFollowUp(context: LeadAccessContext, followUpId: string) {
+    const followUp = await this.findAccessibleFollowUp(context, followUpId);
 
     await prisma.followUp.delete({
       where: {
-        id: followUpId,
+        id: followUp.id,
       },
     });
 
     return {
-      message:
-        "Follow up deleted successfully",
+      message: "Follow up deleted successfully",
     };
   }
 
-  async markCompleted(
-    organizationId: string,
-    followUpId: string
-  ) {
+  async markCompleted(context: LeadAccessContext, followUpId: string) {
     return this.updateFollowUpStatus(
-      organizationId,
+      context,
       followUpId,
       FollowUpStatus.COMPLETED
     );
+  }
+
+  private async findAccessibleFollowUp(
+    context: LeadAccessContext,
+    followUpId: string
+  ) {
+    const where: Prisma.FollowUpWhereInput = buildFollowUpAccessWhere(context, {
+      id: followUpId,
+    });
+
+    const followUp = await prisma.followUp.findFirst({
+      where,
+      select: {
+        id: true,
+      },
+    });
+
+    if (!followUp) {
+      throw new AppError("Follow up not found", 404);
+    }
+
+    return followUp;
   }
 }

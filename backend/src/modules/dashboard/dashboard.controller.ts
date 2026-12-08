@@ -12,6 +12,7 @@ import { ApiResponse } from "../../utils/api-response";
 import { AppError } from "../../utils/app-error";
 import { asyncHandler } from "../../utils/async-handler";
 import { DashboardService } from "./dashboard.service";
+import { LeadAccessContext } from "../lead/lead.helper";
 
 export class DashboardController {
   private dashboardService = new DashboardService();
@@ -30,74 +31,80 @@ export class DashboardController {
     return req.user.organizationId;
   }
 
-  getStats = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+  private getAccessContext(req: Request): LeadAccessContext {
+    return {
+      organizationId: this.getOrganizationId(req),
+      userId: req.user.userId,
+      role: req.user.role,
+    };
+  }
 
-    const stats = await this.dashboardService.getStats(organizationId);
+  getStats = asyncHandler(async (req: Request, res: Response) => {
+    const context = this.getAccessContext(req);
+
+    const stats = await this.dashboardService.getStats(context);
 
     return ApiResponse.success(res, stats);
   });
 
   getSources = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
-    const sources = await this.dashboardService.getSources(organizationId);
+    const sources = await this.dashboardService.getSources(context);
 
     return ApiResponse.success(res, sources);
   });
 
   getPipeline = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
-    const pipeline = await this.dashboardService.getPipeline(organizationId);
+    const pipeline = await this.dashboardService.getPipeline(context);
 
     return ApiResponse.success(res, pipeline);
   });
 
   getRecentActivities = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const activities = await this.dashboardService.getRecentActivities(
-      organizationId
+      context
     );
 
     return ApiResponse.success(res, activities);
   });
 
   getTodayFollowUps = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUps = await this.dashboardService.getTodayFollowUps(
-      organizationId
+      context
     );
 
     return ApiResponse.success(res, followUps);
   });
 
   getOverdueFollowUps = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
     const followUps = await this.dashboardService.getOverdueFollowUps(
-      organizationId
+      context
     );
 
     return ApiResponse.success(res, followUps);
   });
 
   getCounselorStats = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
-    const counselors = await this.dashboardService.getCounselorStats(
-      organizationId
-    );
+    const counselors = await this.dashboardService.getCounselorStats(context);
 
     return ApiResponse.success(res, counselors);
   });
 
   getMonthlyTrends = asyncHandler(async (req: Request, res: Response) => {
-    const organizationId = this.getOrganizationId(req);
+    const context = this.getAccessContext(req);
 
-    const trends = await this.dashboardService.getMonthlyTrends(organizationId);
+    const trends = await this.dashboardService.getMonthlyTrends(context);
 
     return ApiResponse.success(res, trends);
   });

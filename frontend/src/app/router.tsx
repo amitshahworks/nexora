@@ -1,227 +1,198 @@
 /* eslint-disable react-refresh/only-export-components */
 
-import {
-  lazy,
-} from "react";
+import { lazy } from "react";
+import { createBrowserRouter, Navigate } from "react-router-dom";
+import ProtectedRoute from "@/components/common/ProtectedRoute";
+import RouteLoader from "@/components/common/RouteLoader";
 
-import {
-  createBrowserRouter,
-} from "react-router-dom";
+const DashboardLayout = lazy(() => import("@/layouts/DashboardLayout"));
+const LoginPage = lazy(() => import("@/features/auth/pages/LoginPage"));
+const RegisterPage = lazy(() => import("@/features/auth/pages/RegisterPage"));
+const DashboardPage = lazy(
+  () => import("@/features/dashboard/pages/DashboardPage")
+);
+const LeadsPage = lazy(() => import("@/features/leads/pages/LeadsPage"));
+const LeadDetailsPage = lazy(
+  () => import("@/features/leads/pages/LeadDetailsPage")
+);
+const FollowupsPage = lazy(
+  () => import("@/features/followups/pages/FollowupsPage")
+);
+const NotificationsPage = lazy(
+  () => import("@/features/notifications/pages/NotificationsPage")
+);
+const UsersPage = lazy(() => import("@/features/users/pages/UsersPage"));
+const OrganizationsPage = lazy(
+  () => import("@/features/organizations/pages/OrganizationsPage")
+);
+const DocumentsPage = lazy(
+  () => import("@/features/documents/pages/DocumentsPage")
+);
+const MessageTemplatesPage = lazy(
+  () => import("@/features/communication/pages/MessageTemplatesPage")
+);
+const AutomationsPage = lazy(
+  () => import("@/features/communication/pages/AutomationsPage")
+);
+const SettingsPage = lazy(
+  () => import("@/features/settings/pages/SettingsPage")
+);
+const NotFoundPage = lazy(
+  () => import("@/components/common/NotFoundPage")
+);
 
-import ProtectedRoute
-  from "@/components/common/ProtectedRoute";
+const TENANT_ROLES = ["ADMIN", "COUNSELOR", "VIEWER"];
 
-import RouteLoader
-  from "@/components/common/RouteLoader";
-
-const DashboardLayout =
-  lazy(
-    () =>
-      import(
-        "@/layouts/DashboardLayout"
-      )
-  );
-
-const LoginPage =
-  lazy(
-    () =>
-      import(
-        "@/features/auth/pages/LoginPage"
-      )
-  );
-
-const DashboardPage =
-  lazy(
-    () =>
-      import(
-        "@/features/dashboard/pages/DashboardPage"
-      )
-  );
-
-const LeadsPage =
-  lazy(
-    () =>
-      import(
-        "@/features/leads/pages/LeadsPage"
-      )
-  );
-
-const LeadDetailsPage =
-  lazy(
-    () =>
-      import(
-        "@/features/leads/pages/LeadDetailsPage"
-      )
-  );
-
-const FollowupsPage =
-  lazy(
-    () =>
-      import(
-        "@/features/followups/pages/FollowupsPage"
-      )
-  );
-
-const NotificationsPage =
-  lazy(
-    () =>
-      import(
-        "@/features/notifications/pages/NotificationsPage"
-      )
-  );
-
-const UsersPage =
-  lazy(
-    () =>
-      import(
-        "@/features/users/pages/UsersPage"
-      )
-  );
-
-const OrganizationsPage =
-  lazy(
-    () =>
-      import(
-        "@/features/organizations/pages/OrganizationsPage"
-      )
-  );
-
-const DocumentsPage =
-  lazy(
-    () =>
-      import(
-        "@/features/documents/pages/DocumentsPage"
-      )
-  );
-
-const SettingsPage =
-  lazy(
-    () =>
-      import(
-        "@/features/settings/pages/SettingsPage"
-      )
-  );
-
-export const router =
-  createBrowserRouter([
-    {
-      path: "/auth",
-      children: [
-        {
-          path: "login",
-          element: (
-            <RouteLoader>
-              <LoginPage />
-            </RouteLoader>
-          ),
-        },
-      ],
-    },
-
-    {
-      path: "/",
-      element: (
-        <RouteLoader>
-          <ProtectedRoute>
-            <DashboardLayout />
-          </ProtectedRoute>
-        </RouteLoader>
-      ),
-
-      children: [
-        {
-          index: true,
-          element: (
-            <RouteLoader>
-              <DashboardPage />
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "leads",
-          element: (
-            <RouteLoader>
+export const router = createBrowserRouter([
+  {
+    path: "/auth",
+    children: [
+      {
+        index: true,
+        element: <Navigate to="/auth/login" replace />,
+      },
+      {
+        path: "login",
+        element: (
+          <RouteLoader>
+            <LoginPage />
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "register",
+        element: (
+          <RouteLoader>
+            <RegisterPage />
+          </RouteLoader>
+        ),
+      },
+    ],
+  },
+  {
+    path: "/",
+    element: (
+      <RouteLoader>
+        <ProtectedRoute>
+          <DashboardLayout />
+        </ProtectedRoute>
+      </RouteLoader>
+    ),
+    children: [
+      {
+        index: true,
+        element: (
+          <RouteLoader>
+            <DashboardPage />
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "leads",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={TENANT_ROLES}>
               <LeadsPage />
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "leads/:id",
-          element: (
-            <RouteLoader>
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "leads/:id",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={TENANT_ROLES}>
               <LeadDetailsPage />
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "followups",
-          element: (
-            <RouteLoader>
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "followups",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={TENANT_ROLES}>
               <FollowupsPage />
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "notifications",
-          element: (
-            <RouteLoader>
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "notifications",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={TENANT_ROLES}>
               <NotificationsPage />
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "users",
-          element: (
-            <RouteLoader>
-              <ProtectedRoute
-                roles={[
-                  "SUPER_ADMIN",
-                  "ADMIN",
-                ]}
-              >
-                <UsersPage />
-              </ProtectedRoute>
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "organizations",
-          element: (
-            <RouteLoader>
-              <ProtectedRoute
-                roles={[
-                  "SUPER_ADMIN",
-                ]}
-              >
-                <OrganizationsPage />
-              </ProtectedRoute>
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "documents",
-          element: (
-            <RouteLoader>
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "documents",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={TENANT_ROLES}>
               <DocumentsPage />
-            </RouteLoader>
-          ),
-        },
-
-        {
-          path: "settings",
-          element: (
-            <RouteLoader>
-              <SettingsPage />
-            </RouteLoader>
-          ),
-        },
-      ],
-    },
-  ]);
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "templates",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={TENANT_ROLES}>
+              <MessageTemplatesPage />
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "automations",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={TENANT_ROLES}>
+              <AutomationsPage />
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "users",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={["SUPER_ADMIN", "ADMIN"]}>
+              <UsersPage />
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "organizations",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={["SUPER_ADMIN"]}>
+              <OrganizationsPage />
+            </ProtectedRoute>
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "settings",
+        element: (
+          <RouteLoader>
+            <SettingsPage />
+          </RouteLoader>
+        ),
+      },
+    ],
+  },
+  {
+    path: "*",
+    element: (
+      <RouteLoader>
+        <NotFoundPage />
+      </RouteLoader>
+    ),
+  },
+]);

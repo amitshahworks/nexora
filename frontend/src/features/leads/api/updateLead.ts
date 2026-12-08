@@ -4,7 +4,7 @@ export const updateLead = (
   id: string,
   data: unknown
 ) =>
-  api.put(
+  api.patch(
     `/leads/${id}`,
     data
   );

@@ -1,85 +1,45 @@
-import {
-  useState,
-} from "react";
-
-import {
-  Plus,
-} from "lucide-react";
-
-import {
-  Button,
-} from "@/components/ui/button";
-
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-
 import UserForm from "./UserForm";
-
-import {
-  useCreateUser,
-} from "../hooks/useCreateUser";
-
-import type {
-  CreateUserFormData,
-} from "../schemas/user.schema";
+import { useCreateUser } from "../hooks/useCreateUser";
+import type { CreateUserFormData } from "../schemas/user.schema";
 
 export default function AddUserDialog() {
-  const [open, setOpen] =
-    useState(false);
+  const [open, setOpen] = useState(false);
+  const mutation = useCreateUser();
 
-  const mutation =
-    useCreateUser();
-
-  const handleSubmit =
-    async (
-      data: CreateUserFormData
-    ) => {
-      await mutation.mutateAsync(
-        data
-      );
-
+  const handleSubmit = async (data: CreateUserFormData) => {
+    try {
+      await mutation.mutateAsync(data);
       setOpen(false);
-    };
+    } catch {
+      // Error toast is handled by mutation hook.
+    }
+  };
 
   return (
     <>
-      <Button
-        onClick={() =>
-          setOpen(true)
-        }
-      >
-        <Plus
-          size={18}
-          className="mr-2"
-        />
+      <Button onClick={() => setOpen(true)}>
+        <Plus size={18} className="mr-2" />
         Add User
       </Button>
 
-      <Dialog
-        open={open}
-        onOpenChange={
-          setOpen
-        }
-      >
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              Create User
-            </DialogTitle>
+            <DialogTitle>Create User</DialogTitle>
           </DialogHeader>
 
-          <UserForm
-            onSubmit={
-              handleSubmit
-            }
-            loading={
-              mutation.isPending
-            }
-          />
+          {open && (
+            <UserForm onSubmit={handleSubmit} loading={mutation.isPending} />
+          )}
         </DialogContent>
       </Dialog>
     </>

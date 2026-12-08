@@ -7,6 +7,13 @@
 
 import { api } from "@/services/api";
 
+export interface RegisterRequest {
+  organizationName: string;
+  name: string;
+  email: string;
+  password: string;
+}
+
 export interface LoginRequest {
   email: string;
   password: string;
@@ -28,7 +35,29 @@ export interface LoginResponse {
   user: AuthUser;
 }
 
+export interface RegisterResponse {
+  accessToken: string;
+  refreshToken: string;
+  user: AuthUser;
+  organization: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+}
+
 export class AuthService {
+  static async register(
+    data: RegisterRequest
+  ): Promise<RegisterResponse> {
+    const response = await api.post(
+      "/auth/register",
+      data
+    );
+
+    return response.data.data;
+  }
+
   /**
    * Login user.
    */

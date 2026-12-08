@@ -90,7 +90,7 @@ export default function SuperAdminDashboard() {
               .active ?? 0,
 
       description:
-        "Currently active organizations",
+        `Active: ${data?.organizations.active ?? 0} · Inactive: ${data?.organizations.inactive ?? 0}`,
 
       icon:
         CircleCheckBig,
@@ -154,6 +154,29 @@ export default function SuperAdminDashboard() {
           platformStats
         }
       />
+
+      {data?.plans && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="rounded-xl border bg-card p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Free Plan
+            </p>
+            <p className="mt-1 text-2xl font-bold">{data.plans.free}</p>
+          </div>
+          <div className="rounded-xl border bg-card p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Pro Plan
+            </p>
+            <p className="mt-1 text-2xl font-bold">{data.plans.pro}</p>
+          </div>
+          <div className="rounded-xl border bg-card p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Enterprise Plan
+            </p>
+            <p className="mt-1 text-2xl font-bold">{data.plans.enterprise}</p>
+          </div>
+        </div>
+      )}
 
       <section>
         <OrganizationGrowthChart />

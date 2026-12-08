@@ -1,11 +1,17 @@
 import { prisma } from "../../config/prisma";
 import { Role } from "@prisma/client";
+import {
+  buildFollowUpAccessWhere,
+  buildLeadAccessWhere,
+  LeadAccessContext,
+} from "../lead/lead.helper";
 
 export class DashboardService {
 
   async getStats(
-    organizationId: string
+    context: LeadAccessContext
     ) {
+    const leadWhere = buildLeadAccessWhere(context);
 
     const [
         totalLeads,
@@ -18,51 +24,33 @@ export class DashboardService {
     ] = await Promise.all([
 
         prisma.lead.count({
-        where: {
-            organizationId,
-        },
+        where: leadWhere,
         }),
 
         prisma.lead.count({
-        where: {
-            organizationId,
-            status: "NEW",
-        },
+        where: { ...leadWhere, status: "NEW" },
         }),
 
         prisma.lead.count({
-        where: {
-            organizationId,
-            status: "CONTACTED",
-        },
+        where: { ...leadWhere, status: "CONTACTED" },
         }),
 
         prisma.lead.count({
-        where: {
-            organizationId,
-            status: "QUALIFIED",
-        },
+        where: { ...leadWhere, status: "QUALIFIED" },
         }),
 
         prisma.lead.count({
-        where: {
-            organizationId,
-            status: "ADMISSION_DONE",
-        },
+        where: { ...leadWhere, status: "ADMISSION_DONE" },
         }),
 
         prisma.lead.count({
-        where: {
-            organizationId,
-            status: "LOST",
-        },
+        where: { ...leadWhere, status: "LOST" },
         }),
 
         prisma.followUp.count({
-        where: {
-            organizationId,
+        where: buildFollowUpAccessWhere(context, {
             status: "PENDING",
-        },
+        }),
         }),
     ]);
 
@@ -78,19 +66,17 @@ export class DashboardService {
     }
 
   async getSources(
-    organizationId: string
+    context: LeadAccessContext
     ) {
 
     const leads =
         await prisma.lead.groupBy({
         by: ["source"],
 
-        where: {
-            organizationId,
-        },
+        where: buildLeadAccessWhere(context),
 
         _count: {
-            source: true,
+            _all: true,
         },
         });
 
@@ -99,20 +85,18 @@ export class DashboardService {
             item.source ?? "Unknown",
 
             count:
-            item._count.source,
+            item._count._all,
         }));
     }
 
     async getPipeline(
-    organizationId: string
+    context: LeadAccessContext
     ) {
     const pipeline =
         await prisma.lead.groupBy({
         by: ["stage"],
 
-        where: {
-            organizationId,
-        },
+        where: buildLeadAccessWhere(context),
 
         _count: {
             stage: true,
@@ -126,11 +110,14 @@ export class DashboardService {
     }
 
     async getRecentActivities(
-    organizationId: string
+    context: LeadAccessContext
     ) {
     return prisma.leadActivity.findMany({
         where: {
-        organizationId,
+        organizationId: context.organizationId,
+        lead: {
+            is: buildLeadAccessWhere(context),
+        },
         },
 
         include: {
@@ -158,7 +145,7 @@ export class DashboardService {
     }
 
   async getTodayFollowUps(
-    organizationId: string
+    context: LeadAccessContext
     ) {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -167,16 +154,13 @@ export class DashboardService {
     end.setHours(23, 59, 59, 999);
 
     return prisma.followUp.findMany({
-        where: {
-        organizationId,
-
-        status: "PENDING",
-
-        dueDate: {
-            gte: start,
-            lte: end,
-        },
-        },
+        where: buildFollowUpAccessWhere(context, {
+            status: "PENDING",
+            dueDate: {
+                gte: start,
+                lte: end,
+            },
+        }),
 
         include: {
         lead: {
@@ -202,16 +186,15 @@ export class DashboardService {
     }
 
     async getOverdueFollowUps(
-    organizationId: string
+    context: LeadAccessContext
     ) {
     return prisma.followUp.findMany({
-        where: {
-        organizationId,
-        status: "PENDING",
-        dueDate: {
-            lt: new Date(),
-        },
-        },
+        where: buildFollowUpAccessWhere(context, {
+            status: "PENDING",
+            dueDate: {
+                lt: new Date(),
+            },
+        }),
 
         include: {
         lead: {
@@ -237,14 +220,17 @@ export class DashboardService {
     }
 
   async getCounselorStats(
-    organizationId: string
+    context: LeadAccessContext
     ) {
     const counselors =
         await prisma.user.findMany({
         where: {
-            organizationId,
+            organizationId: context.organizationId,
             isActive: true,
             role: Role.COUNSELOR,
+            ...(context.role === Role.COUNSELOR
+                ? { id: context.userId }
+                : {}),
         },
 
         select: {
@@ -254,118 +240,127 @@ export class DashboardService {
         },
         });
 
-    const result =
-        await Promise.all(
-        counselors.map(
-            async (counselor) => {
+    if (counselors.length === 0) {
+      return [];
+    }
 
-            const assigned =
-                await prisma.lead.count({
-                where: {
-                    organizationId,
-                    assignedToId:
-                    counselor.id,
-                },
-                });
+    const counselorIds = counselors.map((c) => c.id);
+    const grouped = await prisma.lead.groupBy({
+      by: ["assignedToId", "status"],
+      where: {
+        ...buildLeadAccessWhere(context),
+        assignedToId:
+          counselorIds.length === 1
+            ? counselorIds[0]
+            : { in: counselorIds },
+      },
+      _count: {
+        _all: true,
+      },
+    });
 
-            const qualified =
-                await prisma.lead.count({
-                where: {
-                    organizationId,
-                    assignedToId:
-                    counselor.id,
-                    status:
-                    "QUALIFIED",
-                },
-                });
+    const statsMap = new Map<
+      string,
+      { assigned: number; qualified: number; admissions: number }
+    >();
+    for (const row of grouped) {
+      if (!row.assignedToId) continue;
+      const entry = statsMap.get(row.assignedToId) ?? {
+        assigned: 0,
+        qualified: 0,
+        admissions: 0,
+      };
+      const count = row._count._all;
+      entry.assigned += count;
+      if (row.status === "QUALIFIED") entry.qualified += count;
+      if (row.status === "ADMISSION_DONE") entry.admissions += count;
+      statsMap.set(row.assignedToId, entry);
+    }
 
-            const admissions =
-                await prisma.lead.count({
-                where: {
-                    organizationId,
-                    assignedToId:
-                    counselor.id,
-                    status:
-                    "ADMISSION_DONE",
-                },
-                });
-
-            return {
-                id: counselor.id,
-                name: counselor.name,
-                role: counselor.role,
-                assigned,
-                qualified,
-                admissions,
-            };
-            }
-        )
-        );
-
-    return result;
+    return counselors.map((counselor) => {
+      const stats = statsMap.get(counselor.id) ?? {
+        assigned: 0,
+        qualified: 0,
+        admissions: 0,
+      };
+      return {
+        id: counselor.id,
+        name: counselor.name,
+        role: counselor.role,
+        ...stats,
+      };
+    });
     }
 
   async getMonthlyTrends(
-    organizationId: string
+    context: LeadAccessContext
     ) {
+    const now = new Date();
+    const startDate = new Date(
+      now.getFullYear(),
+      now.getMonth() - 11,
+      1
+    );
 
     const leads =
         await prisma.lead.findMany({
         where: {
-            organizationId,
+          ...buildLeadAccessWhere(context),
+          createdAt: { gte: startDate },
         },
 
         select: {
             createdAt: true,
             status: true,
         },
+        orderBy: {
+            createdAt: "asc",
+        },
         });
 
     const months: Record<
         string,
         {
+        month: string;
         leads: number;
         admissions: number;
         }
     > = {};
 
     leads.forEach((lead) => {
-
-        const month =
-        lead.createdAt.toLocaleString(
-            "default",
+        const year = lead.createdAt.getFullYear();
+        const monthIndex = String(lead.createdAt.getMonth() + 1).padStart(2, "0");
+        const key = `${year}-${monthIndex}`;
+        const label = lead.createdAt.toLocaleString(
+            "en-US",
             {
             month: "short",
             year: "numeric",
             }
         );
 
-        if (!months[month]) {
-        months[month] = {
+        if (!months[key]) {
+        months[key] = {
+            month: label,
             leads: 0,
             admissions: 0,
         };
         }
 
-        months[month].leads++;
+        months[key].leads++;
 
         if (
         lead.status ===
         "ADMISSION_DONE"
         ) {
-        months[month]
+        months[key]
             .admissions++;
         }
     });
 
-    return Object.entries(
-        months
-    ).map(
-        ([month, data]) => ({
-        month,
-        ...data,
-        })
-    );
+    return Object.keys(months)
+        .sort()
+        .map((key) => months[key]);
     }
 
 }

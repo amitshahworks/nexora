@@ -16,6 +16,53 @@ import { AppError } from "../../utils/app-error";
 import { asyncHandler } from "../../utils/async-handler";
 
 import { LeadService } from "./lead.service";
+import { createDocumentDownloadUrl } from "../document/document-download-token";
+
+function sanitizeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  return /^[\t\r ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)
+    ? `'${text}`
+    : text;
+}
+
+export async function parseLeadCsv(
+  buffer: Buffer
+): Promise<Array<Record<string, string>>> {
+  if (!Buffer.isBuffer(buffer)) {
+    throw new AppError("CSV file could not be read", 400);
+  }
+
+  const rows: Array<Record<string, string>> = [];
+  let headers: string[] = [];
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      Readable.from([buffer])
+        .pipe(csvParser({
+          strict: true,
+          mapHeaders: ({ header }) => header.replace(/^\uFEFF/, "").trim(),
+        }))
+        .on("headers", (parsedHeaders: string[]) => {
+          headers = parsedHeaders;
+        })
+        .on("data", (data: Record<string, string>) => rows.push(data))
+        .on("end", resolve)
+        .on("error", reject);
+    });
+  } catch {
+    throw new AppError("Malformed CSV input", 400);
+  }
+
+  if (!headers.includes("name") || !headers.includes("phone")) {
+    throw new AppError("CSV must include name and phone columns", 400);
+  }
+
+  return rows;
+}
 
 export class LeadController {
   private leadService = new LeadService();
@@ -40,6 +87,7 @@ export class LeadController {
     const lead = await this.leadService.createLead(
       organizationId,
       req.user.userId,
+      req.user.role,
       req.body
     );
 
@@ -69,7 +117,23 @@ export class LeadController {
       req.params.id as string
     );
 
-    return ApiResponse.success(res, lead);
+    res.set("Cache-Control", "private, no-store");
+    const documentsWithProtectedUrls = lead.documents.map((document) => ({
+      ...document,
+      fileUrl: createDocumentDownloadUrl(
+        {
+          organizationId,
+          userId: req.user.userId,
+          role: req.user.role,
+        },
+        document.id
+      ),
+    }));
+
+    return ApiResponse.success(res, {
+      ...lead,
+      documents: documentsWithProtectedUrls,
+    });
   });
 
   updateLead = asyncHandler(async (req: Request, res: Response) => {
@@ -91,6 +155,8 @@ export class LeadController {
 
     const result = await this.leadService.deleteLead(
       organizationId,
+      req.user.userId,
+      req.user.role,
       req.params.id as string
     );
 
@@ -185,19 +251,7 @@ export class LeadController {
       throw new AppError("CSV file is required", 400);
     }
 
-    const rows: Array<Record<string, string>> = [];
-
-    const stream = Readable.from(req.file.buffer);
-
-    await new Promise<void>((resolve, reject) => {
-      stream
-        .pipe(csvParser())
-        .on("data", (data) => {
-          rows.push(data);
-        })
-        .on("end", resolve)
-        .on("error", reject);
-    });
+    const rows = await parseLeadCsv(req.file.buffer);
 
     const result = await this.leadService.importLeads(
       organizationId,
@@ -211,13 +265,26 @@ export class LeadController {
     const organizationId = this.getOrganizationId(req);
 
     const leads = await this.leadService.exportLeads(
-      organizationId
+      organizationId,
+      req.user.role
     );
 
-    const parser = new Parser();
-    const csv = parser.parse(leads);
+    const sanitizedLeads = leads.map((lead) => ({
+      name: sanitizeCsvCell(lead.name),
+      phone: sanitizeCsvCell(lead.phone),
+      email: sanitizeCsvCell(lead.email),
+      source: sanitizeCsvCell(lead.source),
+      status: sanitizeCsvCell(lead.status),
+      stage: sanitizeCsvCell(lead.stage),
+      createdAt: sanitizeCsvCell(lead.createdAt),
+    }));
 
-    res.header("Content-Type", "text/csv");
+    const parser = new Parser({
+      fields: ["name", "phone", "email", "source", "status", "stage", "createdAt"],
+    });
+    const csv = parser.parse(sanitizedLeads);
+
+    res.header("Content-Type", "text/csv; charset=utf-8");
     res.attachment("leads.csv");
 
     return res.send(csv);
@@ -227,7 +294,9 @@ export class LeadController {
     const organizationId = this.getOrganizationId(req);
 
     const pipeline = await this.leadService.getPipeline(
-      organizationId
+      organizationId,
+      req.user.userId,
+      req.user.role
     );
 
     return ApiResponse.success(res, pipeline);

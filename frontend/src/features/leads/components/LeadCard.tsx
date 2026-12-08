@@ -17,6 +17,7 @@ import type {
   Lead,
 } from "../types/lead.types";
 
+import { useAuthStore } from "@/store/auth.store";
 import DeleteLeadDialog
   from "./DeleteLeadDialog";
 
@@ -46,6 +47,10 @@ export default function LeadCard({
 }: Props) {
   const navigate =
     useNavigate();
+
+  const user = useAuthStore((state) => state.user);
+  const canEdit = user?.role === "ADMIN" || user?.role === "COUNSELOR";
+  const canDelete = user?.role === "ADMIN";
 
   const openLead = () => {
     navigate(
@@ -171,14 +176,18 @@ export default function LeadCard({
         </Button>
 
         <div className="flex items-center gap-2">
-          <EditLeadDialog
-            lead={lead}
-          />
+          {canEdit && (
+            <EditLeadDialog
+              lead={lead}
+            />
+          )}
 
-          <DeleteLeadDialog
-            leadId={lead.id}
-            leadName={lead.name}
-          />
+          {canDelete && (
+            <DeleteLeadDialog
+              leadId={lead.id}
+              leadName={lead.name}
+            />
+          )}
         </div>
       </div>
     </article>

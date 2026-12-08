@@ -1,13 +1,7 @@
-import {
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
-
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-
-import {
-  deleteFollowup,
-} from "../api/getFollowups";
+import { getApiErrorMessage } from "@/utils/apiError";
+import { deleteFollowup } from "../api/getFollowups";
 
 interface DeleteFollowupInput {
   followupId: string;
@@ -15,43 +9,26 @@ interface DeleteFollowupInput {
 }
 
 export function useDeleteFollowup() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      followupId,
-    }: DeleteFollowupInput) =>
-      deleteFollowup(
-        followupId
-      ),
-
-    onSuccess: (
-      _response,
-      variables
-    ) => {
-      toast.success(
-        "Follow-up deleted"
-      );
-
+    mutationFn: ({ followupId }: DeleteFollowupInput) =>
+      deleteFollowup(followupId),
+    onSuccess: (_response, variables) => {
+      toast.success("Follow-up deleted");
+      queryClient.invalidateQueries({ queryKey: ["followups"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({
-        queryKey: ["followups"],
+        queryKey: ["dashboard-overdue-followups"],
       });
-
       if (variables.leadId) {
         queryClient.invalidateQueries({
-          queryKey: [
-            "lead",
-            variables.leadId,
-          ],
+          queryKey: ["lead", variables.leadId],
         });
       }
     },
-
-    onError: () => {
-      toast.error(
-        "Failed to delete follow-up"
-      );
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to delete follow-up"));
     },
   });
 }

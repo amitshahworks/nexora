@@ -7,7 +7,10 @@
 
 import { Request, Response } from "express";
 
-import { ApiResponse } from "../../utils/api-response";
+import {
+  ApiResponse,
+} from "../../utils/api-response";
+import { getPagination } from "../../utils/pagination";
 import { AppError } from "../../utils/app-error";
 import { asyncHandler } from "../../utils/async-handler";
 
@@ -43,11 +46,10 @@ export class NotificationController {
         const organizationId =
           this.getOrganizationId(req);
 
-        const page =
-          Number(req.query.page) || 1;
-
-        const limit =
-          Number(req.query.limit) || 20;
+        const { page, limit } = getPagination({
+          page: typeof req.query.page === "string" ? req.query.page : undefined,
+          limit: typeof req.query.limit === "string" ? req.query.limit : "20",
+        });
 
         const result =
           await this.notificationService

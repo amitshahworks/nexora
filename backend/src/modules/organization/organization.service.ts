@@ -59,6 +59,9 @@ export class OrganizationService {
     }
 
     if (query.plan) {
+      if (!Object.values(Plan).includes(query.plan)) {
+        throw new AppError("Invalid plan filter", 400);
+      }
       where.plan = query.plan;
     }
 

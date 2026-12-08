@@ -8,7 +8,10 @@
  * Do not add business logic, route logic, or database operations here.
  */
 
+import "dotenv/config";
+
 import app from "./app";
+import { validateJwtConfiguration } from "./utils/jwt";
 import { startFollowupDueScheduler } from "./jobs/followupDue.scheduler";
 import { startOverdueScheduler } from "./jobs/overdue.scheduler";
 import { startSummaryScheduler } from "./jobs/summary.scheduler";
@@ -20,6 +23,8 @@ import { startSummaryScheduler } from "./jobs/summary.scheduler";
  * Falls back to 5000 for local development.
  */
 const PORT = process.env.PORT || 5000;
+
+validateJwtConfiguration();
 
 /**
  * Starts the HTTP server and initializes background jobs.

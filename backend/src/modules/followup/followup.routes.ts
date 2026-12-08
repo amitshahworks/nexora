@@ -16,27 +16,37 @@ const router = Router();
 const followUpController =
   new FollowUpController();
 
+const FOLLOWUP_READ_ROLES = [
+  Role.ADMIN,
+  Role.COUNSELOR,
+  Role.VIEWER,
+];
+
 router.get(
   "/",
   authMiddleware,
+  authorize(...FOLLOWUP_READ_ROLES),
   followUpController.getAllFollowUps
 );
 
 router.get(
   "/today",
   authMiddleware,
+  authorize(...FOLLOWUP_READ_ROLES),
   followUpController.getTodayFollowUps
 );
 
 router.get(
   "/upcoming",
   authMiddleware,
+  authorize(...FOLLOWUP_READ_ROLES),
   followUpController.getUpcomingFollowUps
 );
 
 router.get(
   "/overdue",
   authMiddleware,
+  authorize(...FOLLOWUP_READ_ROLES),
   followUpController.getOverdueFollowUps
 );
 

@@ -1,64 +1,39 @@
 import {
   Bell,
+  Bot,
   Building2,
+  FileText,
   GraduationCap,
   LayoutDashboard,
+  MessageSquareText,
   PhoneCall,
   Settings,
   UserCog,
   Users,
 } from "lucide-react";
 
-import {
-  useAuthStore,
-} from "@/store/auth.store";
-
-import SidebarItem
-  from "./SidebarItem";
-
-import UserDropdown
-  from "./UserDropdown";
+import { useAuthStore } from "@/store/auth.store";
+import SidebarItem from "./SidebarItem";
+import UserDropdown from "./UserDropdown";
 
 interface Props {
   mobile?: boolean;
   onNavigate?: () => void;
 }
 
-export default function AppSidebar({
-  mobile = false,
-  onNavigate,
-}: Props) {
-  const user =
-    useAuthStore(
-      (state) => state.user
-    );
+export default function AppSidebar({ mobile = false, onNavigate }: Props) {
+  const user = useAuthStore((state) => state.user);
 
-  const isSuperAdmin =
-    user?.role ===
-    "SUPER_ADMIN";
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const isAdmin = user?.role === "ADMIN";
+  const isCounselor = user?.role === "COUNSELOR";
+  const isViewer = user?.role === "VIEWER";
 
-  const isAdmin =
-    user?.role ===
-    "ADMIN";
+  const brandTitle = isSuperAdmin
+    ? "NEXORA"
+    : user?.organizationName || "NEXORA";
 
-  const isCounselor =
-    user?.role ===
-    "COUNSELOR";
-
-  const isViewer =
-    user?.role ===
-    "VIEWER";
-
-  const brandTitle =
-    isSuperAdmin
-      ? "NEXORA"
-      : user?.organizationName ||
-        "NEXORA";
-
-  const brandSubtitle =
-    isSuperAdmin
-      ? "Platform Console"
-      : "Admission CRM";
+  const brandSubtitle = isSuperAdmin ? "Platform Console" : "Admission CRM";
 
   return (
     <aside
@@ -70,16 +45,13 @@ export default function AppSidebar({
     >
       <div className="flex h-[72px] items-center gap-3 border-b border-sidebar-border/80 px-5 sm:px-6">
         <div className="brand-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-[0_8px_24px_color-mix(in_oklab,var(--primary)_24%,transparent)]">
-          <GraduationCap
-            size={21}
-          />
+          <GraduationCap size={21} />
         </div>
 
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold tracking-tight">
             {brandTitle}
           </h1>
-
           <p className="mt-0.5 text-xs text-muted-foreground">
             {brandSubtitle}
           </p>
@@ -114,13 +86,6 @@ export default function AppSidebar({
                 label="Platform Users"
                 onClick={onNavigate}
               />
-
-              <SidebarItem
-                to="/notifications"
-                icon={Bell}
-                label="Notifications"
-                onClick={onNavigate}
-              />
             </div>
 
             <div className="mt-6 space-y-1">
@@ -153,27 +118,25 @@ export default function AppSidebar({
               <SidebarItem
                 to="/leads"
                 icon={Users}
-                label={
-                  isCounselor
-                    ? "Assigned Leads"
-                    : "Leads"
-                }
+                label={isCounselor ? "Assigned Leads" : "Leads"}
                 onClick={onNavigate}
               />
 
-              {(isAdmin ||
-                isCounselor) && (
+              {(isAdmin || isCounselor) && (
                 <SidebarItem
                   to="/followups"
                   icon={PhoneCall}
-                  label={
-                    isCounselor
-                      ? "My Follow-ups"
-                      : "Follow-ups"
-                  }
+                  label={isCounselor ? "My Follow-ups" : "Follow-ups"}
                   onClick={onNavigate}
                 />
               )}
+
+              <SidebarItem
+                to="/documents"
+                icon={FileText}
+                label="Documents"
+                onClick={onNavigate}
+              />
 
               <SidebarItem
                 to="/notifications"
@@ -183,27 +146,41 @@ export default function AppSidebar({
               />
             </div>
 
-            {isAdmin && (
-              <div className="mt-6 space-y-1">
-                <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
-                  Administration
-                </p>
+            <div className="mt-6 space-y-1">
+              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+                {isAdmin ? "Administration" : "Account"}
+              </p>
 
+              <SidebarItem
+                to="/templates"
+                icon={MessageSquareText}
+                label="Message Templates"
+                onClick={onNavigate}
+              />
+
+              <SidebarItem
+                to="/automations"
+                icon={Bot}
+                label="Automations"
+                onClick={onNavigate}
+              />
+
+              {isAdmin && (
                 <SidebarItem
                   to="/users"
                   icon={UserCog}
                   label="Users"
                   onClick={onNavigate}
                 />
+              )}
 
-                <SidebarItem
-                  to="/settings"
-                  icon={Settings}
-                  label="Settings"
-                  onClick={onNavigate}
-                />
-              </div>
-            )}
+              <SidebarItem
+                to="/settings"
+                icon={Settings}
+                label="Settings"
+                onClick={onNavigate}
+              />
+            </div>
 
             {isViewer && (
               <div className="mt-6 rounded-2xl border border-sidebar-border/70 bg-background/40 px-4 py-3 text-xs leading-5 text-muted-foreground">

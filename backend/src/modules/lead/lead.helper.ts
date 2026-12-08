@@ -10,13 +10,91 @@
 import {
   ActivityType,
   Lead,
+  NotificationEntity,
   NotificationType,
+  Prisma,
   Role,
 } from "@prisma/client";
 
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/app-error";
 import { createNotification } from "../notification/notification.helper";
+
+/**
+ * Tenant and user context used by lead-owned resources.
+ * The organization ID must come from the authenticated request, never a body
+ * or query parameter.
+ */
+export interface LeadAccessContext {
+  organizationId: string;
+  userId: string;
+  role: Role;
+}
+
+type LeadActivityClient = Pick<Prisma.TransactionClient, "leadActivity">;
+type LeadNotificationClient = Pick<Prisma.TransactionClient, "notification">;
+
+/**
+ * Creates the canonical lead filter for a tenant user. Counselors are limited
+ * to assigned leads; Admins and Viewers retain organization-wide read scope.
+ */
+export function buildLeadAccessWhere(
+  context: LeadAccessContext,
+  leadId?: string
+): Prisma.LeadWhereInput {
+  if (
+    context.role !== Role.ADMIN &&
+    context.role !== Role.COUNSELOR &&
+    context.role !== Role.VIEWER
+  ) {
+    throw new AppError("Forbidden", 403);
+  }
+
+  return {
+    organizationId: context.organizationId,
+    ...(leadId ? { id: leadId } : {}),
+    ...(context.role === Role.COUNSELOR
+      ? { assignedToId: context.userId }
+      : {}),
+  };
+}
+
+/**
+ * Applies the parent lead's tenant and counselor ownership rules to follow-up
+ * queries. This also protects against inconsistent organization IDs on linked
+ * rows because the Prisma relations do not enforce same-tenant foreign keys.
+ */
+export function buildFollowUpAccessWhere(
+  context: LeadAccessContext,
+  filters: Prisma.FollowUpWhereInput = {}
+): Prisma.FollowUpWhereInput {
+  return {
+    ...filters,
+    organizationId: context.organizationId,
+    lead: {
+      is: buildLeadAccessWhere(context),
+    },
+  };
+}
+
+/**
+ * Finds a lead visible to this tenant user. Returning the same 404 for a
+ * missing, cross-tenant, and unassigned lead avoids disclosing its existence.
+ */
+export async function findAccessibleLeadOrThrow(
+  context: LeadAccessContext,
+  leadId: string
+): Promise<Lead> {
+  const lead = await prisma.lead.findFirst({
+    where: buildLeadAccessWhere(context, leadId),
+  });
+
+  if (!lead) {
+    throw new AppError("Lead not found", 404);
+  }
+
+  return lead;
+}
 
 /**
  * Finds a lead inside the authenticated organization.
@@ -30,8 +108,8 @@ export async function findLeadOrThrow(
 ): Promise<Lead> {
   const lead = await prisma.lead.findFirst({
     where: {
-      id: leadId,
       organizationId,
+      id: leadId,
     },
   });
 
@@ -86,8 +164,8 @@ export async function createLeadActivity(data: {
   userId?: string | null;
   type: ActivityType;
   message: string;
-}) {
-  return prisma.leadActivity.create({
+}, client: LeadActivityClient = prisma) {
+  return client.leadActivity.create({
     data: {
       organizationId: data.organizationId,
       leadId: data.leadId,
@@ -106,16 +184,16 @@ export async function notifyLeadAssigned(data: {
   userId: string;
   leadId: string;
   leadName: string;
-}) {
+}, client: LeadNotificationClient = prisma) {
   return createNotification({
     organizationId: data.organizationId,
     userId: data.userId,
     title: "New Lead Assigned",
     message: `${data.leadName} has been assigned to you.`,
     type: NotificationType.LEAD_ASSIGNED,
-    entity: "LEAD",
+    entityType: NotificationEntity.LEAD,
     entityId: data.leadId,
-  });
+  }, client);
 }
 
 /**
@@ -127,14 +205,14 @@ export async function notifyLeadStatusChanged(data: {
   leadId: string;
   leadName: string;
   status: string;
-}) {
+}, client: LeadNotificationClient = prisma) {
   return createNotification({
     organizationId: data.organizationId,
     userId: data.userId,
     title: "Lead Status Updated",
     message: `${data.leadName} status changed to ${data.status}.`,
     type: NotificationType.STATUS_CHANGED,
-    entity: "LEAD",
+    entityType: NotificationEntity.LEAD,
     entityId: data.leadId,
-  });
+  }, client);
 }

@@ -26,8 +26,10 @@ export async function seedOrganizations(
     const slug = generateSlug(organization.name);
 
     const createdOrganization =
-      await prisma.organization.create({
-        data: {
+      await prisma.organization.upsert({
+        where: { slug },
+        update: {},
+        create: {
           name: organization.name,
           slug,
         },

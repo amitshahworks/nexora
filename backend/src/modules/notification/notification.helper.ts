@@ -1,6 +1,7 @@
 import {
   NotificationType,
   NotificationEntity,
+  Prisma,
 } from "@prisma/client";
 
 import { prisma }
@@ -15,16 +16,19 @@ interface CreateNotificationInput {
 
   type: NotificationType;
 
-  entity?: NotificationEntity;
+  entityType?: NotificationEntity;
   entityId?: string;
 }
 
+type NotificationClient = Pick<Prisma.TransactionClient, "notification">;
+
 export const createNotification =
   async (
-    data: CreateNotificationInput
+    data: CreateNotificationInput,
+    client: NotificationClient = prisma
   ) => {
 
-    return prisma.notification.create({
+    return client.notification.create({
       data,
     });
   };

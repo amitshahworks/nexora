@@ -1,3 +1,4 @@
+import { CommunicationProviderType, CommunicationStatus } from "@prisma/client";
 import {
   Request,
   Response,
@@ -18,6 +19,7 @@ import {
 import {
   CommunicationService,
 } from "./communication.service";
+import { LeadAccessContext } from "../lead/lead.helper";
 
 export class CommunicationController {
   private communicationService =
@@ -38,22 +40,27 @@ export class CommunicationController {
     return req.user.organizationId;
   }
 
+  private getAccessContext(req: Request): LeadAccessContext {
+    return {
+      organizationId: this.getOrganizationId(req),
+      userId: req.user.userId,
+      role: req.user.role,
+    };
+  }
+
   sendWhatsAppMessage =
     asyncHandler(
       async (
         req: Request,
         res: Response
       ) => {
-        const organizationId =
-          this.getOrganizationId(
-            req
-          );
+        const context = this.getAccessContext(req);
 
         const result =
           await this
             .communicationService
             .sendWhatsAppMessage({
-              organizationId,
+              organizationId: context.organizationId,
 
               leadId:
                 req.body.leadId,
@@ -79,16 +86,13 @@ export class CommunicationController {
         req: Request,
         res: Response
       ) => {
-        const organizationId =
-          this.getOrganizationId(
-            req
-          );
+        const context = this.getAccessContext(req);
 
         const result =
           await this
             .communicationService
             .initiateVoiceCall({
-              organizationId,
+              organizationId: context.organizationId,
 
               leadId:
                 req.body.leadId,
@@ -119,16 +123,13 @@ getLeadCommunicationLogs =
       }>,
       res: Response
     ) => {
-      const organizationId =
-        this.getOrganizationId(
-          req
-        );
+      const context = this.getAccessContext(req);
 
       const logs =
         await this
           .communicationService
           .getLeadCommunicationLogs(
-            organizationId,
+            context,
             req.params.leadId
           );
 
@@ -138,4 +139,156 @@ getLeadCommunicationLogs =
       );
     }
   );
+
+  getProviders = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+    const providers = await this.communicationService.getProviders(organizationId);
+    return ApiResponse.success(res, providers);
+  });
+
+  createProvider = asyncHandler(async (req: Request, res: Response) => {
+    const organizationId = this.getOrganizationId(req);
+    const provider = await this.communicationService.createProvider(
+      organizationId,
+      req.body
+    );
+    return ApiResponse.success(res, provider, 201);
+  });
+
+  updateProvider = asyncHandler(
+    async (req: Request<{ id: string }>, res: Response) => {
+      const organizationId = this.getOrganizationId(req);
+      const provider = await this.communicationService.updateProvider(
+        organizationId,
+        req.params.id,
+        req.body
+      );
+      return ApiResponse.success(res, provider);
+    }
+  );
+
+  deleteProvider = asyncHandler(
+    async (req: Request<{ id: string }>, res: Response) => {
+      const organizationId = this.getOrganizationId(req);
+      const result = await this.communicationService.deleteProvider(
+        organizationId,
+        req.params.id
+      );
+      return ApiResponse.success(res, result);
+    }
+  );
+
+  updateCallOutcome = asyncHandler(
+    async (req: Request<{ logId: string }>, res: Response) => {
+      const context = this.getAccessContext(req);
+      const updated = await this.communicationService.updateCallOutcome(
+        context,
+        req.params.logId,
+        req.body
+      );
+      return ApiResponse.success(res, updated);
+    }
+  );
+
+  verifyMetaWebhook = asyncHandler(async (req: Request, res: Response) => {
+    const expectedToken = process.env.META_WEBHOOK_VERIFY_TOKEN?.trim();
+    const mode = req.query["hub.mode"];
+    const token = req.query["hub.verify_token"];
+    const challenge = req.query["hub.challenge"];
+
+    if (expectedToken && mode === "subscribe" && token === expectedToken) {
+      return res.status(200).send(typeof challenge === "string" ? challenge : "");
+    }
+
+    throw new AppError("Forbidden", 403);
+  });
+
+  handleMetaWebhook = asyncHandler(async (req: Request, res: Response) => {
+    const secret = process.env.META_WEBHOOK_SECRET?.trim();
+    if (!secret || req.headers["x-nexora-webhook-secret"] !== secret) {
+      throw new AppError("Unauthorized webhook", 401);
+    }
+
+    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+    for (const entry of entries) {
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const statuses = Array.isArray(change?.value?.statuses)
+          ? change.value.statuses
+          : [];
+        for (const item of statuses) {
+          if (typeof item?.id !== "string") continue;
+          const mappedStatus =
+            item.status === "delivered" || item.status === "read"
+              ? CommunicationStatus.DELIVERED
+              : item.status === "failed"
+                ? CommunicationStatus.FAILED
+                : CommunicationStatus.SENT;
+          await this.communicationService.handleWebhookStatusUpdate({
+            provider: CommunicationProviderType.META,
+            providerReference: item.id,
+            status: mappedStatus,
+            errorMessage: item.errors?.[0]?.title,
+            metadata: { webhookStatus: item.status },
+          });
+        }
+      }
+    }
+
+    return ApiResponse.success(res, { received: true });
+  });
+
+  handleTwilioWebhook = asyncHandler(async (req: Request, res: Response) => {
+    const secret = process.env.TWILIO_WEBHOOK_SECRET?.trim();
+    if (!secret || req.headers["x-nexora-webhook-secret"] !== secret) {
+      throw new AppError("Unauthorized webhook", 401);
+    }
+
+    const sid =
+      typeof req.body?.MessageSid === "string"
+        ? req.body.MessageSid
+        : typeof req.body?.CallSid === "string"
+          ? req.body.CallSid
+          : null;
+    const rawStatus =
+      typeof req.body?.MessageStatus === "string"
+        ? req.body.MessageStatus
+        : typeof req.body?.CallStatus === "string"
+          ? req.body.CallStatus
+          : "";
+
+    if (sid) {
+      const lower = rawStatus.toLowerCase();
+      const mappedStatus =
+        lower === "delivered" || lower === "read" || lower === "completed"
+          ? CommunicationStatus.DELIVERED
+          : lower === "failed" ||
+              lower === "undelivered" ||
+              lower === "busy" ||
+              lower === "no-answer" ||
+              lower === "canceled"
+            ? CommunicationStatus.FAILED
+            : lower === "sent"
+              ? CommunicationStatus.SENT
+              : CommunicationStatus.PROCESSING;
+
+      await this.communicationService.handleWebhookStatusUpdate({
+        provider: CommunicationProviderType.TWILIO,
+        providerReference: sid,
+        status: mappedStatus,
+        errorMessage:
+          typeof req.body?.ErrorMessage === "string"
+            ? req.body.ErrorMessage
+            : undefined,
+        metadata: {
+          webhookStatus: rawStatus,
+          ...(req.body?.CallDuration
+            ? { durationSeconds: Number(req.body.CallDuration) }
+            : {}),
+        },
+      });
+    }
+
+    return ApiResponse.success(res, { received: true });
+  });
 }

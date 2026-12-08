@@ -1,6 +1,9 @@
+import { useState } from "react";
 import {
-  useState,
-} from "react";
+  Link,
+  Navigate,
+} from "react-router-dom";
+import { useAuthStore } from "@/store/auth.store";
 
 import {
   Eye,
@@ -38,16 +41,21 @@ import {
 } from "../schemas/login.schema";
 
 const DEMO_EMAIL =
-  "demo@nexora.ai";
+  import.meta.env.VITE_DEMO_EMAIL?.trim() ?? "";
 
 const DEMO_PASSWORD =
-  "Demo@123";
+  import.meta.env.VITE_DEMO_PASSWORD ?? "";
+
+const HAS_DEMO_ACCOUNT =
+  Boolean(DEMO_EMAIL && DEMO_PASSWORD);
 
 export default function LoginPage() {
   const [
     showPassword,
     setShowPassword,
   ] = useState(false);
+
+  const { accessToken, user } = useAuthStore();
 
   const {
     register,
@@ -73,6 +81,10 @@ export default function LoginPage() {
   const {
     handleLogin,
   } = useLogin();
+
+  if (accessToken && user) {
+    return <Navigate to="/" replace />;
+  }
 
   const useDemoAccount = () => {
     setValue(
@@ -235,56 +247,63 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="my-6 flex items-center gap-3">
-            <div className="h-px flex-1 bg-border" />
+          {HAS_DEMO_ACCOUNT && (
+            <>
+              <div className="my-6 flex items-center gap-3">
+                <div className="h-px flex-1 bg-border" />
 
-            <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Demo Access
-            </span>
+                <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Demo Access
+                </span>
 
-            <div className="h-px flex-1 bg-border" />
-          </div>
+                <div className="h-px flex-1 bg-border" />
+              </div>
 
-          <div className="rounded-xl border border-dashed bg-muted/30 p-4">
-            <div className="space-y-1">
-              <h3 className="font-semibold">
-                Try NEXORA instantly
-              </h3>
+              <div className="rounded-xl border border-dashed bg-muted/30 p-4">
+                <div className="space-y-1">
+                  <h3 className="font-semibold">
+                    Try NEXORA instantly
+                  </h3>
 
-              <p className="text-sm text-muted-foreground">
-                Use the read-only demo account to explore the application.
-              </p>
-            </div>
+                  <p className="text-sm text-muted-foreground">
+                    Use the configured demo account to explore the application.
+                  </p>
+                </div>
 
-            <div className="mt-4 space-y-2 rounded-lg bg-background p-3 text-sm">
-              <p className="break-all">
-                <span className="font-medium">
-                  Email:
-                </span>{" "}
-                {DEMO_EMAIL}
-              </p>
+                <div className="mt-4 space-y-2 rounded-lg bg-background p-3 text-sm">
+                  <p className="break-all">
+                    <span className="font-medium">
+                      Email:
+                    </span>{" "}
+                    {DEMO_EMAIL}
+                  </p>
+                </div>
 
-              <p>
-                <span className="font-medium">
-                  Password:
-                </span>{" "}
-                {DEMO_PASSWORD}
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              variant="secondary"
-              className="mt-4 w-full"
-              onClick={
-                useDemoAccount
-              }
-            >
-              Use Demo Account
-            </Button>
-          </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="mt-4 w-full"
+                  onClick={
+                    useDemoAccount
+                  }
+                >
+                  Use Demo Account
+                </Button>
+              </div>
+            </>
+          )}
 
           <p className="mt-6 text-center text-sm text-muted-foreground">
+            New organization?{" "}
+            <Link
+              to="/auth/register"
+              className="font-medium text-primary hover:underline"
+            >
+              Create a workspace
+            </Link>
+          </p>
+
+          <p className="mt-3 text-center text-sm text-muted-foreground">
             © 2026 Nexora CRM
           </p>
         </Card>

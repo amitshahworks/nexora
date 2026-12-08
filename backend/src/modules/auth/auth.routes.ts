@@ -1,10 +1,11 @@
 import { Router } from "express";
 
 import { AuthController } from "./auth.controller";
-import { registerSchema, loginSchema, } from "./auth.validation";
+import { registerSchema, loginSchema, refreshTokenSchema } from "./auth.validation";
 
 import { validate } from "../../middlewares/validate.middleware";
 import { authMiddleware } from "../../middlewares/auth.middleware";
+import { authRateLimiter } from "../../middlewares/rate-limit.middleware";
 
 const router = Router();
 
@@ -13,18 +14,22 @@ const authController =
 
 router.post(
   "/register",
+  authRateLimiter,
   validate(registerSchema),
   authController.register
 );
 
 router.post(
   "/login",
+  authRateLimiter,
   validate(loginSchema),
   authController.login
 );
 
 router.post(
   "/refresh",
+  authRateLimiter,
+  validate(refreshTokenSchema),
   authController.refreshToken
 );
 

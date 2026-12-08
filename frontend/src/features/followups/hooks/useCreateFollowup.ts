@@ -1,18 +1,10 @@
-import {
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
-
-import { toast }
-  from "sonner";
-
-import {
-  createFollowup,
-} from "../api/getFollowups";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { getApiErrorMessage } from "@/utils/apiError";
+import { createFollowup } from "../api/getFollowups";
 
 interface Payload {
   leadId: string;
-
   data: {
     title: string;
     notes?: string;
@@ -21,42 +13,22 @@ interface Payload {
 }
 
 export function useCreateFollowup() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      leadId,
-      data,
-    }: Payload) =>
-      createFollowup(
-        leadId,
-        data
-      ),
-
+    mutationFn: ({ leadId, data }: Payload) => createFollowup(leadId, data),
     onSuccess: (_, variables) => {
-      toast.success(
-        "Followup created successfully"
-      );
-
+      toast.success("Followup created successfully");
+      queryClient.invalidateQueries({ queryKey: ["followups"] });
+      queryClient.invalidateQueries({ queryKey: ["lead", variables.leadId] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({
-        queryKey: [
-          "followups",
-        ],
+        queryKey: ["dashboard-overdue-followups"],
       });
-
-      queryClient.invalidateQueries({
-        queryKey: [
-          "lead",
-          variables.leadId,
-        ],
-      });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
-
-    onError: () => {
-      toast.error(
-        "Failed to create followup"
-      );
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to create followup"));
     },
   });
 }

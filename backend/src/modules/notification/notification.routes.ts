@@ -1,7 +1,10 @@
 import { Router } from "express";
+import { Role } from "@prisma/client";
 
 import { authMiddleware }
   from "../../middlewares/auth.middleware";
+import { authorize }
+  from "../../middlewares/authorize.middleware";
 
 import {
   NotificationController,
@@ -12,21 +15,23 @@ const router = Router();
 const notificationController =
   new NotificationController();
 
+router.use(
+  authMiddleware,
+  authorize(Role.ADMIN, Role.COUNSELOR, Role.VIEWER)
+);
+
 router.get(
   "/",
-  authMiddleware,
   notificationController.getNotifications
 );
 
 router.patch(
   "/:id/read",
-  authMiddleware,
   notificationController.markAsRead
 );
 
 router.patch(
   "/read-all",
-  authMiddleware,
   notificationController.markAllAsRead
 );
 

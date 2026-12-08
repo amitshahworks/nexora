@@ -3,9 +3,9 @@ import { api } from "@/services/api";
 export const createLead = (
   data: {
     name: string;
-    email: string;
+    email?: string;
     phone: string;
-    source: string;
+    source?: string;
     notes?: string;
   }
 ) =>

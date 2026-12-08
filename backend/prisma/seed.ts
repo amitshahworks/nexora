@@ -23,6 +23,15 @@ import { seedNotifications } from "./seed/notifications.seed";
 const prisma = new PrismaClient();
 
 async function main(): Promise<void> {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_PRODUCTION_SEED !== "true"
+  ) {
+    throw new Error(
+      "Database seeding is blocked in production. Set ALLOW_PRODUCTION_SEED=true only for intentional non-production seeding."
+    );
+  }
+
   console.log("🌱 Starting Nexora database seed...");
 
   const organizations = await seedOrganizations(prisma);
@@ -31,6 +40,13 @@ async function main(): Promise<void> {
     prisma,
     organizations
   );
+
+  const existingLeadCount = await prisma.lead.count();
+  if (existingLeadCount > 0) {
+    console.log("ℹ️ Existing CRM data detected; skipping duplicate lead/follow-up/notification seed.");
+    console.log("✅ Database seeding completed successfully.");
+    return;
+  }
 
   const leads = await seedLeads(
     prisma,

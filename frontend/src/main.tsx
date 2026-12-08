@@ -11,6 +11,14 @@ import { AppProviders }
 
 import "./index.css";
 
+try {
+  if (localStorage.getItem("nexora-theme") === "dark") {
+    document.documentElement.classList.add("dark");
+  }
+} catch {
+  // Ignore storage access errors
+}
+
 ReactDOM.createRoot(
   document.getElementById("root")!
 ).render(

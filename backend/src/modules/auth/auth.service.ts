@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcrypt";
 
 import { BCRYPT_ROUNDS } from "../../config/security";
@@ -24,13 +25,34 @@ import { AppError } from "../../utils/app-error";
 
 export class AuthService {
 
+  private hashRefreshToken(token: string): string {
+    return createHash("sha256").update(token).digest("hex");
+  }
+
+  private refreshTokensMatch(stored: string | null, incoming: string): boolean {
+    if (!stored) {
+      return false;
+    }
+
+    const incomingHash = this.hashRefreshToken(incoming);
+    const storedBuf = Buffer.from(stored, "utf8");
+    const hashBuf = Buffer.from(incomingHash, "utf8");
+    if (storedBuf.length === hashBuf.length && timingSafeEqual(storedBuf, hashBuf)) {
+      return true;
+    }
+
+    // Legacy compatibility for pre-existing unhashed tokens until rotated on refresh/login.
+    const rawBuf = Buffer.from(incoming, "utf8");
+    return storedBuf.length === rawBuf.length && timingSafeEqual(storedBuf, rawBuf);
+  }
+
   async register(data: RegisterInput): Promise<RegisterResponse> {
     const {
       organizationName,
       name,
-      email,
       password,
     } = data;
+    const email = data.email.trim().toLowerCase();
 
     // logic here
 
@@ -98,8 +120,24 @@ export class AuthService {
             result.user.organizationId,
             role: result.user.role,
         });
+
+    const refreshToken =
+        generateRefreshToken({
+            userId: result.user.id,
+        });
+
+    await prisma.user.update({
+        where: {
+            id: result.user.id,
+        },
+        data: {
+            refreshToken: this.hashRefreshToken(refreshToken),
+        },
+    });
+
         return {
         accessToken,
+        refreshToken,
 
         user: {
             id: result.user.id,
@@ -112,12 +150,14 @@ export class AuthService {
             id: result.organization.id,
             name: result.organization.name ?? null,
             slug: result.organization.slug,
+            plan: result.organization.plan,
         },
         };
     }
 
     async login(data: LoginInput): Promise<LoginResponse> {
-        const { email, password } = data;
+        const email = data.email.trim().toLowerCase();
+        const { password } = data;
 
         // 1. Find user
         const user = await prisma.user.findUnique({
@@ -137,7 +177,21 @@ export class AuthService {
             );
         }
 
-        // 3. Account active?
+        // 3. Check password before exposing account/org status
+        const isPasswordValid =
+            await bcrypt.compare(
+            password,
+            user.password
+            );
+
+        if (!isPasswordValid) {
+            throw new AppError(
+            "Invalid email or password",
+            401
+            );
+        }
+
+        // 4. Account & organization active?
         if (!user.isActive) {
             throw new AppError(
             "Account is disabled",
@@ -155,20 +209,6 @@ export class AuthService {
             );
             }
 
-        // 4. Check password
-        const isPasswordValid =
-            await bcrypt.compare(
-            password,
-            user.password
-            );
-
-        if (!isPasswordValid) {
-            throw new AppError(
-            "Invalid email or password",
-            401
-            );
-        }
-
         // 5. Generate JWT
         const accessToken =
         generateAccessToken({
@@ -183,14 +223,14 @@ export class AuthService {
             userId: user.id,
         });
 
-        // Store refresh token
+        // Store hashed refresh token
         await prisma.user.update({
         where: {
             id: user.id,
         },
 
         data: {
-            refreshToken,
+            refreshToken: this.hashRefreshToken(refreshToken),
         },
         });
 
@@ -208,6 +248,7 @@ export class AuthService {
                 organizationName: user.organization?.name ?? null,
                 organizationId: user.organization?.id ?? null,
                 organizationSlug: user.organization?.slug ?? null,
+                organizationPlan: user.organization?.plan ?? null,
             },
             };
         }
@@ -240,7 +281,7 @@ export class AuthService {
     }
 
     // 4. Compare stored refresh token
-    if (user.refreshToken !== refreshToken) {
+    if (!this.refreshTokensMatch(user.refreshToken, refreshToken)) {
         throw new AppError("Invalid refresh token", 401);
     }
 
@@ -256,7 +297,7 @@ export class AuthService {
     throw new AppError("Organization is suspended", 403);
     }
 
-    // 6. Generate new access token
+    // 6. Generate and rotate tokens
     const accessToken =
     generateAccessToken({
         userId: user.id,
@@ -265,9 +306,24 @@ export class AuthService {
         role: user.role,
     });
 
-    // 7. Return access token
+    const newRefreshToken =
+    generateRefreshToken({
+        userId: user.id,
+    });
+
+    await prisma.user.update({
+        where: {
+            id: user.id,
+        },
+        data: {
+            refreshToken: this.hashRefreshToken(newRefreshToken),
+        },
+    });
+
+    // 7. Return rotated tokens
     return {
         accessToken,
+        refreshToken: newRefreshToken,
     };
     }
 

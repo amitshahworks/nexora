@@ -1,7 +1,7 @@
 /**
- * Converts the existing seeded viewer account into a public demo account.
+ * Updates the demo viewer account using an environment-supplied password.
  *
- * Run this script once against the production Neon database.
+ * Refuses to run in production unless ALLOW_PRODUCTION_DEMO_SCRIPT=true.
  */
 
 import bcrypt from "bcrypt";
@@ -13,12 +13,25 @@ const OLD_EMAIL =
   "viewer@nexorauniversity.edu";
 
 const DEMO_EMAIL =
-  "demo@nexora.ai";
-
-const DEMO_PASSWORD =
-  "Demo@123";
+  process.env.DEMO_USER_EMAIL?.trim().toLowerCase() || "demo@nexora.ai";
 
 async function main() {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_PRODUCTION_DEMO_SCRIPT !== "true"
+  ) {
+    throw new Error(
+      "Refusing to run demo account script in production without ALLOW_PRODUCTION_DEMO_SCRIPT=true."
+    );
+  }
+
+  const demoPassword = process.env.DEMO_USER_PASSWORD;
+  if (!demoPassword || demoPassword.length < 8) {
+    throw new Error(
+      "DEMO_USER_PASSWORD must be set with at least 8 characters."
+    );
+  }
+
   const existingUser =
     await prisma.user.findFirst({
       where: {
@@ -39,7 +52,7 @@ async function main() {
 
   const hashedPassword =
     await bcrypt.hash(
-      DEMO_PASSWORD,
+      demoPassword,
       10
     );
 

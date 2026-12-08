@@ -16,6 +16,7 @@ export const registerSchema = z.object({
   email: z
     .string()
     .trim()
+    .toLowerCase()
     .email("Invalid email format"),
 
   password: z
@@ -42,9 +43,18 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: z
     .string()
+    .trim()
+    .toLowerCase()
     .email("Invalid email"),
 
   password: z
     .string()
     .min(1, "Password is required")
+});
+
+export const refreshTokenSchema = z.object({
+  refreshToken: z
+    .string()
+    .trim()
+    .min(1, "Refresh token is required"),
 });

@@ -1,15 +1,17 @@
 /**
  * Defines internal business events that may trigger CRM automations.
  *
- * These events are emitted only after the related business operation has
- * completed successfully.
+ * Matches Prisma's AutomationTrigger enum 1:1.
  */
 
 export enum AutomationEvent {
   LEAD_CREATED = "LEAD_CREATED",
   LEAD_ASSIGNED = "LEAD_ASSIGNED",
   LEAD_STAGE_CHANGED = "LEAD_STAGE_CHANGED",
+  LEAD_STATUS_CHANGED = "LEAD_STATUS_CHANGED",
   FOLLOWUP_CREATED = "FOLLOWUP_CREATED",
   FOLLOWUP_DUE = "FOLLOWUP_DUE",
+  FOLLOWUP_OVERDUE = "FOLLOWUP_OVERDUE",
+  DOCUMENT_UPLOADED = "DOCUMENT_UPLOADED",
   ADMISSION_COMPLETED = "ADMISSION_COMPLETED",
 }
