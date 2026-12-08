@@ -309,4 +309,4 @@ GitHub:
 https://github.com/amitshahworks
 
 LinkedIn:
-(Add your LinkedIn URL)
+https://linkedin.com/in/amitshahstack
