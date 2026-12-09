@@ -53,10 +53,11 @@ import {
   LeadAccessContext,
 } from "../lead/lead.helper";
 
-function resolvePublicBackendUrl(): string | undefined {
+function resolvePublicBackendUrl(fallbackOrigin?: string): string | undefined {
   const configured =
     process.env.BACKEND_PUBLIC_URL?.trim() ||
-    process.env.RENDER_EXTERNAL_URL?.trim();
+    process.env.RENDER_EXTERNAL_URL?.trim() ||
+    fallbackOrigin?.trim();
   return configured ? configured.replace(/\/+$/, "") : undefined;
 }
 
@@ -108,6 +109,7 @@ export interface SendWhatsAppMessageInput
 export interface InitiateVoiceCallInput
   extends BaseCommunicationInput {
   purpose?: string;
+  publicBaseUrl?: string;
 }
 
 interface CreateCommunicationLogInput {
@@ -379,7 +381,7 @@ export class CommunicationService {
           provider.provider
         );
 
-      const publicBaseUrl = resolvePublicBackendUrl();
+      const publicBaseUrl = resolvePublicBackendUrl(input.publicBaseUrl);
       const callbackSig = signVoiceCallbackToken(log.id, input.organizationId);
       const twoWayVoiceUrl =
         provider.provider === CommunicationProviderType.TWILIO && publicBaseUrl
@@ -393,6 +395,18 @@ export class CommunicationService {
               log.id
             )}&sig=${encodeURIComponent(callbackSig)}`
           : undefined;
+
+      if (
+        provider.provider === CommunicationProviderType.TWILIO &&
+        !twoWayVoiceUrl &&
+        !providerConfig?.twimlUrl &&
+        !process.env.TWILIO_VOICE_TWIML_URL
+      ) {
+        throw new AppError(
+          "Public HTTPS callback URL is required for Twilio two-way voice calls",
+          400
+        );
+      }
 
       const result =
         await adapter.initiateCall({
@@ -741,6 +755,7 @@ async getLeadCommunicationLogs(
   async handleTwilioVoiceTurn(input: {
     logId: string;
     sig?: string;
+    publicBaseUrl?: string;
     speechResult?: string;
     digits?: string;
     callSid?: string;
@@ -778,7 +793,7 @@ async getLeadCommunicationLogs(
       throw new AppError("Unauthorized voice callback", 401);
     }
 
-    const publicBaseUrl = resolvePublicBackendUrl();
+    const publicBaseUrl = resolvePublicBackendUrl(input.publicBaseUrl);
     const sig = input.sig!;
     const actionUrl = `${publicBaseUrl ?? ""}/api/communications/voice/twiml?logId=${encodeURIComponent(
       log.id

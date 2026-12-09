@@ -48,6 +48,18 @@ export class CommunicationController {
     };
   }
 
+  private getPublicBaseUrl(req: Request): string | undefined {
+    const rawHost = req.get("x-forwarded-host")?.split(",")[0]?.trim() || req.get("host")?.trim();
+    if (
+      !rawHost ||
+      !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ||
+      /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawHost)
+    ) {
+      return undefined;
+    }
+    return `https://${rawHost}`;
+  }
+
   sendWhatsAppMessage =
     asyncHandler(
       async (
@@ -102,6 +114,8 @@ export class CommunicationController {
 
               purpose:
                 req.body.purpose,
+
+              publicBaseUrl: this.getPublicBaseUrl(req),
             });
 
         return ApiResponse.success(
@@ -249,6 +263,7 @@ getLeadCommunicationLogs =
     const twiml = await this.communicationService.handleTwilioVoiceTurn({
       logId,
       sig,
+      publicBaseUrl: this.getPublicBaseUrl(req),
       speechResult:
         typeof req.body?.SpeechResult === "string"
           ? req.body.SpeechResult
