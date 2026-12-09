@@ -13,6 +13,7 @@ const {
   AutomationExecutionStatus,
   AutomationTrigger,
   CommunicationChannel,
+  CommunicationDirection,
   CommunicationProviderType,
   CommunicationStatus,
   FollowUpStatus,
@@ -21,6 +22,7 @@ const {
   PaymentMethod,
   Role,
 } = require("@prisma/client");
+const { createHmac } = require("node:crypto");
 
 const { prisma } = require("../dist/src/config/prisma.js");
 const { AppError } = require("../dist/src/utils/app-error.js");
@@ -36,6 +38,9 @@ const {
   CommunicationService,
   signVoiceCallbackToken,
 } = require("../dist/src/modules/communication/communication.service.js");
+const {
+  TwilioCommunicationProvider,
+} = require("../dist/src/modules/communication/providers/twilio-communication.provider.js");
 const {
   generateAiAdmissionCallPlan,
   generateAiConversationTurn,
@@ -1238,4 +1243,272 @@ test("Admission PaymentService records payments, summarizes totals, advances sta
   assert.equal(summaryRes.summary.totalPaid, 25000);
   assert.equal(summaryRes.summary.totalPending, 10000);
   assert.equal(summaryRes.summary.paymentCount, 2);
+});
+
+test("Twilio provider preserves numeric error code and distinguishes full outbound vs trial template params", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const provider = new TwilioCommunicationProvider();
+  const capturedBodies = [];
+
+  globalThis.fetch = async (_url, opts) => {
+    capturedBodies.push(new URLSearchParams(String(opts.body)));
+    if (capturedBodies.length === 1) {
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          code: 21265,
+          message: "Trial accounts have limited parameter access",
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({ sid: "CA999", status: "queued" }),
+    };
+  };
+
+  await assert.rejects(
+    provider.initiateCall({
+      to: "+919999999999",
+      twimlUrl: "https://api.example.test/api/communications/voice/twiml?logId=1&sig=2",
+      statusCallbackUrl: "https://api.example.test/api/communications/webhooks/twilio?logId=1&sig=2",
+      config: { accountSid: "AC123", authToken: "tok123", fromNumber: "+15551234567" },
+    }),
+    /\(HTTP 400\) \[Twilio code 21265\]/
+  );
+
+  // Full custom outbound call preserves Method, StatusCallbackMethod, and StatusCallbackEvent.
+  assert.equal(
+    capturedBodies[0].get("Url"),
+    "https://api.example.test/api/communications/voice/twiml?logId=1&sig=2"
+  );
+  assert.equal(capturedBodies[0].get("Method"), "POST");
+  assert.equal(capturedBodies[0].get("StatusCallbackMethod"), "POST");
+  assert.deepEqual(capturedBodies[0].getAll("StatusCallbackEvent"), [
+    "initiated",
+    "ringing",
+    "answered",
+    "completed",
+  ]);
+
+  // Official Twilio Trial template URL switches to allowlisted outbound parameters cleanly.
+  const trialResult = await provider.initiateCall({
+    to: "+919999999999",
+    twimlUrl: "https://webhooks.twilio.com/v1/Voice/Template/voice_speech_recognition",
+    statusCallbackUrl: "https://api.example.test/api/communications/webhooks/twilio?logId=1&sig=2",
+    config: { accountSid: "AC123", authToken: "tok123", fromNumber: "+15551234567" },
+  });
+  assert.equal(trialResult.providerReference, "CA999");
+  assert.equal(
+    capturedBodies[1].get("Url"),
+    "https://webhooks.twilio.com/v1/Voice/Template/voice_speech_recognition"
+  );
+  assert.equal(capturedBodies[1].get("Method"), null);
+  assert.equal(capturedBodies[1].get("StatusCallbackMethod"), null);
+  assert.deepEqual(capturedBodies[1].getAll("StatusCallbackEvent"), []);
+  assert.equal(
+    capturedBodies[1].get("StatusCallback"),
+    "https://api.example.test/api/communications/webhooks/twilio?logId=1&sig=2"
+  );
+});
+
+test("Inbound Twilio /voice/twiml authenticates X-Twilio-Signature, matches lead, and starts <Gather> loop", async (t) => {
+  setJwtEnv(t);
+  process.env.BACKEND_PUBLIC_URL = "https://api.example.test";
+  process.env.TWILIO_AUTH_TOKEN = "twilio-test-auth-token";
+  t.after(() => {
+    delete process.env.BACKEND_PUBLIC_URL;
+    delete process.env.TWILIO_AUTH_TOKEN;
+  });
+
+  // 1. Invalid X-Twilio-Signature without logId rejects 401
+  stub(t, prisma.communicationProvider, "findMany", async () => [
+    {
+      id: "prov-twilio-voice",
+      organizationId: "org-a",
+      channel: CommunicationChannel.VOICE,
+      provider: CommunicationProviderType.TWILIO,
+      isActive: true,
+      isDefault: true,
+      encryptedConfig: { fromNumber: "+17372508034" },
+      organization: { id: "org-a", name: "Nexora University" },
+    },
+  ]);
+
+  const invalidSigRes = await invokeApp({
+    method: "POST",
+    url: "/api/communications/voice/twiml",
+    headers: {
+      host: "api.example.test",
+      "x-twilio-signature": "invalid-signature",
+    },
+    body: {
+      CallSid: "CAinbound1",
+      From: "+919510876336",
+      To: "+17372508034",
+    },
+  });
+  assert.equal(invalidSigRes.status, 401);
+
+  // 2. Valid X-Twilio-Signature creates INBOUND CommunicationLog and returns <Gather> with signed action URL
+  const params = {
+    CallSid: "CAinbound1",
+    From: "+919510876336",
+    To: "+17372508034",
+  };
+  let sigInput = "https://api.example.test/api/communications/voice/twiml";
+  for (const key of Object.keys(params).sort()) {
+    sigInput += key + params[key];
+  }
+  const validTwilioSig = createHmac("sha1", "twilio-test-auth-token")
+    .update(sigInput)
+    .digest("base64");
+
+  stub(t, prisma.communicationLog, "findFirst", async () => null);
+  stub(t, prisma.lead, "findFirst", async () => ({
+    id: "lead-inbound-1",
+    name: "Test Applicant",
+    phone: "+919510876336",
+    email: null,
+    source: "Test",
+    status: LeadStatus.NEW,
+    stage: LeadStage.NEW,
+    assignedToId: "counselor-a",
+    notes: "B.Tech enquiry",
+    LeadNotes: [],
+  }));
+  stub(t, prisma.user, "findFirst", async () => ({
+    id: "counselor-a",
+    name: "Counselor A",
+  }));
+
+  let createdDirection = null;
+  stub(t, prisma.communicationLog, "create", async (args) => {
+    createdDirection = args.data.direction;
+    return {
+      id: "log-inbound-1",
+      ...args.data,
+    };
+  });
+  stub(t, prisma.communicationLog, "update", async (args) => ({
+    id: args.where.id,
+    ...args.data,
+  }));
+  stub(t, prisma.leadActivity, "create", async () => ({ id: "act-inbound-1" }));
+
+  const inboundOk = await invokeApp({
+    method: "POST",
+    url: "/api/communications/voice/twiml",
+    headers: {
+      host: "api.example.test",
+      "x-twilio-signature": validTwilioSig,
+    },
+    body: params,
+  });
+
+  assert.equal(inboundOk.status, 200);
+  assert.equal(createdDirection, CommunicationDirection.INBOUND);
+  assert.ok(String(inboundOk.body).includes("<Gather input=\"speech\""));
+  assert.ok(String(inboundOk.body).includes("logId=log-inbound-1"));
+  assert.ok(String(inboundOk.body).includes("&amp;sig="));
+});
+
+test("generateAiConversationTurn falls back quickly when AI request aborts/times out", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  globalThis.fetch = async () => {
+    const err = new Error("The operation was aborted due to timeout");
+    err.name = "TimeoutError";
+    throw err;
+  };
+
+  const turn = await generateAiConversationTurn({
+    leadName: "Student Timeout",
+    leadStatus: LeadStatus.NEW,
+    leadStage: LeadStage.NEW,
+    recentNotes: [],
+    organizationName: "Nexora University",
+    counselorName: "Admin",
+    purpose: "Admission counseling",
+    studentSpeech: "Yes I am interested in B.Tech fees",
+    conversationHistory: [],
+    turnCount: 2,
+    config: { geminiApiKey: "fake-key" },
+  });
+
+  assert.equal(turn.aiProvider, "SIMULATED_AI");
+  assert.equal(turn.detectedOutcome, "INTERESTED");
+  assert.equal(turn.scheduleFollowUp, true);
+});
+
+test("Meta /webhooks/meta verifies native X-Hub-Signature-256 and updates delivery status", async (t) => {
+  setJwtEnv(t);
+  process.env.META_APP_SECRET = "meta-app-secret-test";
+  t.after(() => {
+    delete process.env.META_APP_SECRET;
+  });
+
+  const payload = {
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              statuses: [{ id: "wamid.meta-sig-1", status: "delivered" }],
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const badSigRes = await invokeApp({
+    method: "POST",
+    url: "/api/communications/webhooks/meta",
+    headers: { "x-hub-signature-256": "sha256=deadbeef" },
+    body: payload,
+  });
+  assert.equal(badSigRes.status, 401);
+
+  let updatedStatus = null;
+  stub(t, prisma.communicationLog, "findFirst", async () => ({
+    id: "log-meta-sig-1",
+    channel: CommunicationChannel.WHATSAPP,
+    provider: CommunicationProviderType.META,
+    sentAt: new Date(),
+    deliveredAt: null,
+    failedAt: null,
+    errorMessage: null,
+    metadata: { simulated: false },
+    organization: { name: "Nexora University" },
+    communicationProvider: { encryptedConfig: null },
+    lead: { id: "lead-1", name: "Test", stage: LeadStage.NEW, assignedToId: null },
+  }));
+  stub(t, prisma.communicationLog, "update", async (args) => {
+    updatedStatus = args.data.status;
+    return { id: args.where.id, ...args.data };
+  });
+
+  const rawJson = JSON.stringify(payload);
+  const validHubSig =
+    "sha256=" +
+    createHmac("sha256", "meta-app-secret-test").update(rawJson).digest("hex");
+
+  const validSigRes = await invokeApp({
+    method: "POST",
+    url: "/api/communications/webhooks/meta",
+    headers: { "x-hub-signature-256": validHubSig },
+    body: payload,
+  });
+  assert.equal(validSigRes.status, 200);
+  assert.equal(updatedStatus, CommunicationStatus.DELIVERED);
 });

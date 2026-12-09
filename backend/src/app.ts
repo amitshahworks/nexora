@@ -99,7 +99,13 @@ app.use(
 /**
  * Parse JSON request bodies.
  */
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  })
+);
 
 /**
  * Parse URL encoded request bodies.

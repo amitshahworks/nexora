@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { CommunicationProviderType, CommunicationStatus } from "@prisma/client";
 import {
   Request,
@@ -58,6 +59,12 @@ export class CommunicationController {
       return undefined;
     }
     return `https://${rawHost}`;
+  }
+
+  private getFullRequestUrl(req: Request): string {
+    const base =
+      this.getPublicBaseUrl(req) || `${req.protocol}://${req.get("host") || ""}`;
+    return `${base}${req.originalUrl}`;
   }
 
   sendWhatsAppMessage =
@@ -217,9 +224,41 @@ getLeadCommunicationLogs =
     throw new AppError("Forbidden", 403);
   });
 
+  private verifyMetaWebhookSignature(req: Request): boolean {
+    const customSecret = process.env.META_WEBHOOK_SECRET?.trim();
+    const headerSecret = req.headers["x-nexora-webhook-secret"];
+    if (customSecret && typeof headerSecret === "string") {
+      const actualBuf = Buffer.from(headerSecret, "utf8");
+      const expectedBuf = Buffer.from(customSecret, "utf8");
+      if (
+        actualBuf.length === expectedBuf.length &&
+        timingSafeEqual(actualBuf, expectedBuf)
+      ) {
+        return true;
+      }
+    }
+
+    const appSecret = process.env.META_APP_SECRET?.trim();
+    const hubSignature = req.get("x-hub-signature-256")?.trim();
+    const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+    if (!appSecret || !hubSignature || !rawBody) {
+      return false;
+    }
+
+    const expectedHex = createHmac("sha256", appSecret)
+      .update(rawBody)
+      .digest("hex");
+    const expectedSig = `sha256=${expectedHex}`;
+    const actualBuf = Buffer.from(hubSignature, "utf8");
+    const expectedBuf = Buffer.from(expectedSig, "utf8");
+    return (
+      actualBuf.length === expectedBuf.length &&
+      timingSafeEqual(actualBuf, expectedBuf)
+    );
+  }
+
   handleMetaWebhook = asyncHandler(async (req: Request, res: Response) => {
-    const secret = process.env.META_WEBHOOK_SECRET?.trim();
-    if (!secret || req.headers["x-nexora-webhook-secret"] !== secret) {
+    if (!this.verifyMetaWebhookSignature(req)) {
       throw new AppError("Unauthorized webhook", 401);
     }
 
@@ -238,11 +277,17 @@ getLeadCommunicationLogs =
               : item.status === "failed"
                 ? CommunicationStatus.FAILED
                 : CommunicationStatus.SENT;
+          const firstError = item.errors?.[0];
+          const errorDetail = firstError
+            ? `${firstError.title || firstError.message || "Meta WhatsApp delivery failed"}${
+                firstError.code ? ` [Meta code ${firstError.code}]` : ""
+              }`
+            : undefined;
           await this.communicationService.handleWebhookStatusUpdate({
             provider: CommunicationProviderType.META,
             providerReference: item.id,
             status: mappedStatus,
-            errorMessage: item.errors?.[0]?.title,
+            errorMessage: errorDetail,
             metadata: { webhookStatus: item.status },
           });
         }
@@ -256,13 +301,26 @@ getLeadCommunicationLogs =
     const logId =
       typeof req.query.logId === "string" ? req.query.logId.trim() : "";
     const sig = typeof req.query.sig === "string" ? req.query.sig.trim() : "";
-    if (!logId) {
+    const twilioSignature = req.get("x-twilio-signature")?.trim() || undefined;
+    const webhookSecretHeader =
+      typeof req.headers["x-nexora-webhook-secret"] === "string"
+        ? req.headers["x-nexora-webhook-secret"]
+        : undefined;
+
+    if (!logId && !twilioSignature && !webhookSecretHeader) {
       throw new AppError("Missing call log identifier", 400);
     }
 
     const twiml = await this.communicationService.handleTwilioVoiceTurn({
-      logId,
-      sig,
+      logId: logId || undefined,
+      sig: sig || undefined,
+      twilioSignature,
+      requestUrl: this.getFullRequestUrl(req),
+      rawBody:
+        req.body && typeof req.body === "object"
+          ? (req.body as Record<string, unknown>)
+          : undefined,
+      webhookSecretHeader,
       publicBaseUrl: this.getPublicBaseUrl(req),
       speechResult:
         typeof req.body?.SpeechResult === "string"
@@ -271,6 +329,9 @@ getLeadCommunicationLogs =
       digits: typeof req.body?.Digits === "string" ? req.body.Digits : undefined,
       callSid:
         typeof req.body?.CallSid === "string" ? req.body.CallSid : undefined,
+      fromPhone:
+        typeof req.body?.From === "string" ? req.body.From : undefined,
+      toPhone: typeof req.body?.To === "string" ? req.body.To : undefined,
     });
 
     res.set("Content-Type", "text/xml");
@@ -282,14 +343,25 @@ getLeadCommunicationLogs =
       typeof req.query.logId === "string" ? req.query.logId.trim() : undefined;
     const sig =
       typeof req.query.sig === "string" ? req.query.sig.trim() : undefined;
-    const secret = process.env.TWILIO_WEBHOOK_SECRET?.trim();
-    const headerSecretMatches =
-      Boolean(secret) && req.headers["x-nexora-webhook-secret"] === secret;
-    const signedQueryMatches = logId
-      ? await this.communicationService.verifyTwilioSignedCallback(logId, sig)
-      : false;
+    const twilioSignature = req.get("x-twilio-signature")?.trim() || undefined;
+    const webhookSecretHeader =
+      typeof req.headers["x-nexora-webhook-secret"] === "string"
+        ? req.headers["x-nexora-webhook-secret"]
+        : undefined;
 
-    if (!headerSecretMatches && !signedQueryMatches) {
+    const authorized = await this.communicationService.verifyTwilioWebhookAuth({
+      logId,
+      sig,
+      twilioSignature,
+      requestUrl: this.getFullRequestUrl(req),
+      rawBody:
+        req.body && typeof req.body === "object"
+          ? (req.body as Record<string, unknown>)
+          : undefined,
+      webhookSecretHeader,
+    });
+
+    if (!authorized) {
       throw new AppError("Unauthorized webhook", 401);
     }
 

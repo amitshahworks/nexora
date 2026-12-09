@@ -53,18 +53,23 @@ export class MetaWhatsAppProvider implements CommunicationProviderAdapter {
             body: input.content,
           },
         }),
+        signal: AbortSignal.timeout(4000),
       }
     );
 
     const payload = (await response.json().catch(() => ({}))) as {
       messages?: Array<{ id?: string }>;
-      error?: { message?: string };
+      error?: { message?: string; code?: number };
     };
 
     if (!response.ok) {
+      const codePart =
+        payload.error?.code !== undefined ? ` [Meta code ${payload.error.code}]` : "";
       throw new Error(
-        payload.error?.message ||
+        `${
+          payload.error?.message ||
           `Meta WhatsApp API failed with status ${response.status}`
+        } (HTTP ${response.status})${codePart}`
       );
     }
 

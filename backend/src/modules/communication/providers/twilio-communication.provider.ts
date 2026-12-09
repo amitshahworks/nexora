@@ -70,6 +70,27 @@ export function verifyTwilioRequestSignature(
   return timingSafeEqual(expectedBuf, actualBuf);
 }
 
+const TWILIO_TRIAL_TEMPLATE_PREFIX =
+  "https://webhooks.twilio.com/v1/Voice/Template/";
+
+export function isTwilioTrialTemplateUrl(url: string | undefined): boolean {
+  return Boolean(url?.trim().startsWith(TWILIO_TRIAL_TEMPLATE_PREFIX));
+}
+
+function formatTwilioApiError(
+  responseStatus: number,
+  payload: { message?: string; code?: number | string },
+  prefix: string
+): string {
+  const codePart =
+    payload.code !== undefined && payload.code !== null
+      ? ` [Twilio code ${payload.code}]`
+      : "";
+  const detail =
+    payload.message || `${prefix} failed with status ${responseStatus}`;
+  return `${detail} (HTTP ${responseStatus})${codePart}`;
+}
+
 function normalizeWhatsAppAddress(phone: string): string {
   const cleaned = phone.trim().replace(/\s+/g, "");
   return cleaned.startsWith("whatsapp:") ? cleaned : `whatsapp:${cleaned}`;
@@ -140,11 +161,12 @@ export class TwilioCommunicationProvider implements CommunicationProviderAdapter
       sid?: string;
       status?: string;
       message?: string;
+      code?: number | string;
     };
 
     if (!response.ok || !payload.sid) {
       throw new Error(
-        payload.message || `Twilio API failed with status ${response.status}`
+        formatTwilioApiError(response.status, payload, "Twilio API")
       );
     }
 
@@ -171,13 +193,16 @@ export class TwilioCommunicationProvider implements CommunicationProviderAdapter
     }
 
     const effectiveTwimlUrl = input.twimlUrl?.trim() || configTwimlUrl;
+    const trialTemplateMode = isTwilioTrialTemplateUrl(effectiveTwimlUrl);
     const form = new URLSearchParams({
       From: fromNumber,
       To: input.to.trim(),
     });
     if (effectiveTwimlUrl) {
       form.append("Url", effectiveTwimlUrl);
-      form.append("Method", "POST");
+      if (!trialTemplateMode) {
+        form.append("Method", "POST");
+      }
     } else {
       const safePurpose = escapeXml(
         input.purpose || "Admission follow-up call"
@@ -187,9 +212,11 @@ export class TwilioCommunicationProvider implements CommunicationProviderAdapter
 
     if (input.statusCallbackUrl?.trim()) {
       form.append("StatusCallback", input.statusCallbackUrl.trim());
-      form.append("StatusCallbackMethod", "POST");
-      for (const evt of ["initiated", "ringing", "answered", "completed"]) {
-        form.append("StatusCallbackEvent", evt);
+      if (!trialTemplateMode) {
+        form.append("StatusCallbackMethod", "POST");
+        for (const evt of ["initiated", "ringing", "answered", "completed"]) {
+          form.append("StatusCallbackEvent", evt);
+        }
       }
     }
 
@@ -210,11 +237,12 @@ export class TwilioCommunicationProvider implements CommunicationProviderAdapter
       sid?: string;
       status?: string;
       message?: string;
+      code?: number | string;
     };
 
     if (!response.ok || !payload.sid) {
       throw new Error(
-        payload.message || `Twilio Voice API failed with status ${response.status}`
+        formatTwilioApiError(response.status, payload, "Twilio Voice API")
       );
     }
 

@@ -29,6 +29,8 @@ import {
 import {
   buildTwilioGatherTwiml,
   buildTwilioHangupTwiml,
+  isTwilioTrialTemplateUrl,
+  verifyTwilioRequestSignature,
 } from "./providers/twilio-communication.provider";
 
 import {
@@ -119,6 +121,7 @@ interface CreateCommunicationLogInput {
   providerId: string;
   channel: CommunicationChannel;
   provider: CommunicationProviderType;
+  direction?: CommunicationDirection;
   content?: string;
   metadata?: Prisma.InputJsonValue;
 }
@@ -383,8 +386,16 @@ export class CommunicationService {
 
       const publicBaseUrl = resolvePublicBackendUrl(input.publicBaseUrl);
       const callbackSig = signVoiceCallbackToken(log.id, input.organizationId);
-      const twoWayVoiceUrl =
-        provider.provider === CommunicationProviderType.TWILIO && publicBaseUrl
+      const explicitConfiguredTwimlUrl =
+        (typeof providerConfig?.twimlUrl === "string" &&
+          providerConfig.twimlUrl.trim()) ||
+        process.env.TWILIO_VOICE_TWIML_URL?.trim();
+      const useTrialTemplate =
+        provider.provider === CommunicationProviderType.TWILIO &&
+        isTwilioTrialTemplateUrl(explicitConfiguredTwimlUrl);
+      const twoWayVoiceUrl = useTrialTemplate
+        ? explicitConfiguredTwimlUrl
+        : provider.provider === CommunicationProviderType.TWILIO && publicBaseUrl
           ? `${publicBaseUrl}/api/communications/voice/twiml?logId=${encodeURIComponent(
               log.id
             )}&sig=${encodeURIComponent(callbackSig)}`
@@ -431,9 +442,14 @@ export class CommunicationService {
           aiPowered: true,
           aiProvider: aiPlan.aiProvider,
           aiSimulated: aiPlan.aiSimulated,
-          twoWayVoiceConfigured: Boolean(
-            twoWayVoiceUrl || providerConfig?.twimlUrl || process.env.TWILIO_VOICE_TWIML_URL
-          ),
+          trialTemplateMode: useTrialTemplate,
+          twoWayVoiceConfigured:
+            !useTrialTemplate &&
+            Boolean(
+              twoWayVoiceUrl ||
+                providerConfig?.twimlUrl ||
+                process.env.TWILIO_VOICE_TWIML_URL
+            ),
         },
       });
 
@@ -750,16 +766,36 @@ async getLeadCommunicationLogs(
   }
 
   /**
-   * Handles each interactive Twilio Voice <Gather input="speech"> turn cleanly.
+   * Handles each interactive Twilio Voice <Gather input="speech"> turn cleanly,
+   * including inbound Twilio trial/production calls authenticated by X-Twilio-Signature.
    */
   async handleTwilioVoiceTurn(input: {
-    logId: string;
+    logId?: string;
     sig?: string;
+    twilioSignature?: string;
+    requestUrl?: string;
+    rawBody?: Record<string, unknown>;
+    webhookSecretHeader?: string;
     publicBaseUrl?: string;
     speechResult?: string;
     digits?: string;
     callSid?: string;
+    fromPhone?: string;
+    toPhone?: string;
   }): Promise<string> {
+    if (!input.logId) {
+      const inboundAuthorized = await this.verifyTwilioWebhookAuth({
+        twilioSignature: input.twilioSignature,
+        requestUrl: input.requestUrl,
+        rawBody: input.rawBody,
+        webhookSecretHeader: input.webhookSecretHeader,
+      });
+      if (!inboundAuthorized) {
+        throw new AppError("Unauthorized voice callback", 401);
+      }
+      return this.handleInboundTwilioVoiceTurn(input);
+    }
+
     const log = await prisma.communicationLog.findUnique({
       where: { id: input.logId },
       include: {
@@ -789,12 +825,26 @@ async getLeadCommunicationLogs(
       throw new AppError("Voice communication log not found", 404);
     }
 
-    if (!verifyVoiceCallbackToken(log.id, log.organizationId, input.sig)) {
+    const signedQueryValid = verifyVoiceCallbackToken(
+      log.id,
+      log.organizationId,
+      input.sig
+    );
+    const twilioSigValid = signedQueryValid
+      ? true
+      : await this.verifyTwilioWebhookAuth({
+          twilioSignature: input.twilioSignature,
+          requestUrl: input.requestUrl,
+          rawBody: input.rawBody,
+          webhookSecretHeader: input.webhookSecretHeader,
+        });
+
+    if (!signedQueryValid && !twilioSigValid) {
       throw new AppError("Unauthorized voice callback", 401);
     }
 
     const publicBaseUrl = resolvePublicBackendUrl(input.publicBaseUrl);
-    const sig = input.sig!;
+    const sig = signVoiceCallbackToken(log.id, log.organizationId);
     const actionUrl = `${publicBaseUrl ?? ""}/api/communications/voice/twiml?logId=${encodeURIComponent(
       log.id
     )}&sig=${encodeURIComponent(sig)}`;
@@ -1165,6 +1215,232 @@ async getLeadCommunicationLogs(
   }
 
   /**
+   * Handles incoming Twilio calls (including Twilio Console Try-out-Voice Inbound Custom
+   * webhooks) by matching the verified caller to a tenant lead and continuing over the
+   * standard <Gather input="speech"> AI turn pipeline.
+   */
+  private async handleInboundTwilioVoiceTurn(input: {
+    publicBaseUrl?: string;
+    speechResult?: string;
+    digits?: string;
+    callSid?: string;
+    fromPhone?: string;
+    toPhone?: string;
+  }): Promise<string> {
+    const twilioProviders = await prisma.communicationProvider.findMany({
+      where: {
+        channel: CommunicationChannel.VOICE,
+        provider: CommunicationProviderType.TWILIO,
+        isActive: true,
+      },
+      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+      include: {
+        organization: { select: { id: true, name: true } },
+      },
+    });
+
+    if (twilioProviders.length === 0) {
+      return buildTwilioHangupTwiml(
+        "Thank you for calling admissions. Voice service is currently unavailable. Goodbye."
+      );
+    }
+
+    const toDigits = (input.toPhone ?? "").replace(/\D/g, "");
+    const matchedProvider =
+      twilioProviders.find((p) => {
+        const cfg = decryptProviderConfig(p.encryptedConfig);
+        const cfgFrom =
+          (typeof cfg.fromNumber === "string" && cfg.fromNumber.trim()) ||
+          process.env.TWILIO_FROM_NUMBER?.trim() ||
+          "";
+        const cfgDigits = cfgFrom.replace(/\D/g, "");
+        return Boolean(toDigits && cfgDigits && cfgDigits === toDigits);
+      }) ?? twilioProviders[0];
+
+    if (input.callSid) {
+      const existingLog = await prisma.communicationLog.findFirst({
+        where: {
+          organizationId: matchedProvider.organizationId,
+          channel: CommunicationChannel.VOICE,
+          provider: CommunicationProviderType.TWILIO,
+          providerReference: input.callSid,
+        },
+        select: { id: true, organizationId: true },
+      });
+      if (existingLog) {
+        return this.handleTwilioVoiceTurn({
+          logId: existingLog.id,
+          sig: signVoiceCallbackToken(existingLog.id, existingLog.organizationId),
+          publicBaseUrl: input.publicBaseUrl,
+          speechResult: input.speechResult,
+          digits: input.digits,
+          callSid: input.callSid,
+        });
+      }
+    }
+
+    const fromPhone = input.fromPhone?.trim() ?? "";
+    const fromDigits = fromPhone.replace(/\D/g, "");
+    const last10 = fromDigits.length >= 10 ? fromDigits.slice(-10) : fromDigits;
+
+    const lead = fromDigits
+      ? await prisma.lead.findFirst({
+          where: {
+            organizationId: matchedProvider.organizationId,
+            OR: [
+              { phone: fromPhone },
+              ...(last10.length >= 10 ? [{ phone: { endsWith: last10 } }] : []),
+            ],
+          },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            email: true,
+            source: true,
+            status: true,
+            stage: true,
+            assignedToId: true,
+            notes: true,
+            LeadNotes: {
+              orderBy: { createdAt: "desc" },
+              take: 3,
+              select: { note: true },
+            },
+          },
+        })
+      : null;
+
+    if (!lead) {
+      return buildTwilioHangupTwiml(
+        `Thank you for calling ${matchedProvider.organization.name} admissions. We could not locate a matching enquiry for your phone number. Goodbye.`
+      );
+    }
+
+    const actingUser =
+      (lead.assignedToId
+        ? await prisma.user.findFirst({
+            where: {
+              id: lead.assignedToId,
+              organizationId: matchedProvider.organizationId,
+              isActive: true,
+            },
+            select: { id: true, name: true },
+          })
+        : null) ??
+      (await prisma.user.findFirst({
+        where: {
+          organizationId: matchedProvider.organizationId,
+          isActive: true,
+          role: { in: [Role.ADMIN, Role.COUNSELOR] },
+        },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, name: true },
+      }));
+
+    if (!actingUser) {
+      return buildTwilioHangupTwiml(
+        `Thank you for calling ${matchedProvider.organization.name}. Our counselors are currently unavailable. Goodbye.`
+      );
+    }
+
+    const providerConfig = decryptProviderConfig(matchedProvider.encryptedConfig);
+    const purpose = "Inbound AI admission enquiry call";
+    const aiPlan = await generateAiAdmissionCallPlan({
+      leadName: lead.name,
+      leadEmail: lead.email,
+      leadSource: lead.source,
+      leadStatus: lead.status,
+      leadStage: lead.stage,
+      recentNotes: [
+        ...(lead.notes ? [lead.notes] : []),
+        ...lead.LeadNotes.map((n) => n.note),
+      ],
+      organizationName: matchedProvider.organization.name,
+      counselorName: actingUser.name,
+      purpose,
+      config: providerConfig,
+      timeoutMs: 2500,
+    });
+
+    const prompt = `${aiPlan.openingGreeting} Thank you for calling ${matchedProvider.organization.name} admissions. How can I help you with your application or fee details today?`;
+
+    const log = await this.createCommunicationLog({
+      organizationId: matchedProvider.organizationId,
+      leadId: lead.id,
+      userId: actingUser.id,
+      providerId: matchedProvider.id,
+      channel: CommunicationChannel.VOICE,
+      provider: CommunicationProviderType.TWILIO,
+      direction: CommunicationDirection.INBOUND,
+      content: purpose,
+      metadata: {
+        inboundCall: true,
+        callerPhone: fromPhone,
+        recipient: lead.phone,
+        leadName: lead.name,
+        initiatedBy: actingUser.name,
+        aiPowered: true,
+        aiProvider: aiPlan.aiProvider,
+        aiSimulated: aiPlan.aiSimulated,
+        aiOpeningGreeting: aiPlan.openingGreeting,
+        aiScript: aiPlan.script,
+        aiTalkingPoints: aiPlan.talkingPoints,
+        suggestedFollowUpAction: aiPlan.suggestedFollowUpAction,
+        recommendedStage: aiPlan.recommendedStage,
+        leadStageAtCall: lead.stage,
+        turnCount: 1,
+        twoWayVoiceConfigured: true,
+        conversationHistory: [
+          {
+            speaker: "AI",
+            text: prompt,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      } as unknown as Prisma.InputJsonValue,
+    });
+
+    if (input.callSid) {
+      await prisma.communicationLog.update({
+        where: { id: log.id },
+        data: {
+          status: CommunicationStatus.PROCESSING,
+          providerReference: input.callSid,
+        },
+      });
+    } else {
+      await prisma.communicationLog.update({
+        where: { id: log.id },
+        data: { status: CommunicationStatus.PROCESSING },
+      });
+    }
+
+    await prisma.leadActivity.create({
+      data: {
+        organizationId: matchedProvider.organizationId,
+        leadId: lead.id,
+        userId: actingUser.id,
+        type: ActivityType.UPDATED,
+        message: `Inbound AI admission call connected (${aiPlan.aiProvider}${
+          aiPlan.aiSimulated ? ", simulated" : ""
+        })`,
+      },
+    });
+
+    const publicBaseUrl = resolvePublicBackendUrl(input.publicBaseUrl);
+    const sig = signVoiceCallbackToken(log.id, matchedProvider.organizationId);
+    const actionUrl = `${publicBaseUrl ?? ""}/api/communications/voice/twiml?logId=${encodeURIComponent(
+      log.id
+    )}&sig=${encodeURIComponent(sig)}`;
+
+    return buildTwilioGatherTwiml({
+      promptText: prompt,
+      actionUrl,
+    });
+  }
+
+  /**
    * Checks signed callback parameters for Twilio webhooks tied to a call log.
    */
   async verifyTwilioSignedCallback(logId: string, sig: string | undefined): Promise<boolean> {
@@ -1175,6 +1451,71 @@ async getLeadCommunicationLogs(
     });
     if (!log) return false;
     return verifyVoiceCallbackToken(log.id, log.organizationId, sig);
+  }
+
+  /**
+   * Authorizes Twilio webhooks using shared secret header, NEXORA signed callback query,
+   * or native X-Twilio-Signature HMAC-SHA1 verification.
+   */
+  async verifyTwilioWebhookAuth(input: {
+    logId?: string;
+    sig?: string;
+    twilioSignature?: string;
+    requestUrl?: string;
+    rawBody?: Record<string, unknown>;
+    webhookSecretHeader?: string;
+  }): Promise<boolean> {
+    const secret = process.env.TWILIO_WEBHOOK_SECRET?.trim();
+    if (secret && input.webhookSecretHeader === secret) {
+      return true;
+    }
+
+    if (input.logId && (await this.verifyTwilioSignedCallback(input.logId, input.sig))) {
+      return true;
+    }
+
+    if (!input.twilioSignature || !input.requestUrl) {
+      return false;
+    }
+
+    const candidateTokens = new Set<string>();
+    const envToken = process.env.TWILIO_AUTH_TOKEN?.trim();
+    if (envToken) {
+      candidateTokens.add(envToken);
+    }
+
+    try {
+      const providers = await prisma.communicationProvider.findMany({
+        where: {
+          provider: CommunicationProviderType.TWILIO,
+          isActive: true,
+        },
+        select: { encryptedConfig: true },
+      });
+      for (const p of providers) {
+        const cfg = decryptProviderConfig(p.encryptedConfig);
+        if (typeof cfg.authToken === "string" && cfg.authToken.trim()) {
+          candidateTokens.add(cfg.authToken.trim());
+        }
+      }
+    } catch {
+      // Preserve auth checks if only env credentials are available.
+    }
+
+    for (const authToken of candidateTokens) {
+      if (
+        verifyTwilioRequestSignature(
+          authToken,
+          input.requestUrl,
+          input.rawBody ?? {},
+          input.twilioSignature
+        )
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /**
@@ -1390,7 +1731,7 @@ async getLeadCommunicationLogs(
           input.channel,
 
         direction:
-          CommunicationDirection.OUTBOUND,
+          input.direction ?? CommunicationDirection.OUTBOUND,
 
         status:
           CommunicationStatus.QUEUED,

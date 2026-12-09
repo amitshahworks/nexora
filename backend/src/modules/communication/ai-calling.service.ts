@@ -19,6 +19,7 @@ export interface GenerateAiAdmissionCallInput {
   counselorName: string;
   purpose: string;
   config?: Record<string, unknown>;
+  timeoutMs?: number;
 }
 
 export interface AiAdmissionCallPlan {
@@ -172,7 +173,8 @@ async function invokeGeminiJson(
   geminiKey: string,
   systemInstruction: string,
   userPrompt: string,
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>,
+  timeoutMs = 12000
 ): Promise<Record<string, unknown> | null> {
   const model =
     getStringConfig(config, "aiModel", "GEMINI_MODEL") || "gemini-3.5-flash-lite";
@@ -191,7 +193,7 @@ async function invokeGeminiJson(
           responseMimeType: "application/json",
         },
       }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(timeoutMs),
     }
   );
 
@@ -211,7 +213,8 @@ async function invokeOpenAiJson(
   openAiKey: string,
   systemInstruction: string,
   userPrompt: string,
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>,
+  timeoutMs = 12000
 ): Promise<Record<string, unknown> | null> {
   const model = getStringConfig(config, "aiModel", "OPENAI_MODEL") || "gpt-4o-mini";
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -229,7 +232,7 @@ async function invokeOpenAiJson(
         { role: "user", content: userPrompt },
       ],
     }),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!response.ok) {
@@ -248,7 +251,8 @@ async function invokeOpenAiJson(
 async function invokeAiJsonCompletion(
   systemInstruction: string,
   userPrompt: string,
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>,
+  timeoutMs = 12000
 ): Promise<{
   json: Record<string, unknown> | null;
   provider: AiCallingProviderUsed;
@@ -271,7 +275,8 @@ async function invokeAiJsonCompletion(
           geminiKey,
           systemInstruction,
           userPrompt,
-          config
+          config,
+          timeoutMs
         );
         if (json) {
           return { json, provider: "GEMINI", simulated: false };
@@ -282,7 +287,8 @@ async function invokeAiJsonCompletion(
           openAiKey,
           systemInstruction,
           userPrompt,
-          config
+          config,
+          timeoutMs
         );
         if (json) {
           return { json, provider: "OPENAI", simulated: false };
@@ -347,7 +353,8 @@ export async function generateAiAdmissionCallPlan(
   const aiResult = await invokeAiJsonCompletion(
     "You are a polite, helpful educational institution admissions voice assistant. Output valid JSON only.",
     userPrompt,
-    input.config
+    input.config,
+    input.timeoutMs ?? 12000
   );
 
   if (!aiResult.json) {
@@ -526,10 +533,12 @@ export async function generateAiConversationTurn(
     `Latest Student Speech: ${input.studentSpeech}`,
   ].join("\n");
 
+  // Keep live TwiML turn generation under Twilio Trial's 5s HTTP webhook timeout.
   const aiResult = await invokeAiJsonCompletion(
     "You are an autonomous two-way AI admissions voice counselor for an educational institution. Reply warmly, concisely, and strictly in valid JSON.",
     prompt,
-    input.config
+    input.config,
+    3200
   );
 
   if (!aiResult.json) {
