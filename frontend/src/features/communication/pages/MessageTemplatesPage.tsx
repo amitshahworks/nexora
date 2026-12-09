@@ -26,6 +26,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/services/api";
 import { useAuthStore } from "@/store/auth.store";
 import { getApiErrorMessage } from "@/utils/apiError";
+import {
+  hasSubscriptionFeature,
+  useCurrentSubscription,
+} from "@/features/subscription/hooks/useSubscription";
+import SubscriptionUpgradeBanner from "@/features/subscription/components/SubscriptionUpgradeBanner";
 import type {
   MessageTemplate,
   MessageTemplateCategory,
@@ -49,6 +54,11 @@ const VARIABLES = [
 
 export default function MessageTemplatesPage() {
   const user = useAuthStore((state) => state.user);
+  const { data: subscription } = useCurrentSubscription();
+  const templatesEnabled = hasSubscriptionFeature(
+    subscription,
+    "MESSAGE_TEMPLATES"
+  );
   const canWrite = user?.role === "ADMIN" || user?.role === "COUNSELOR";
   const isAdmin = user?.role === "ADMIN";
   const queryClient = useQueryClient();
@@ -152,12 +162,19 @@ export default function MessageTemplatesPage() {
         />
 
         {canWrite && (
-          <Button onClick={openCreate}>
+          <Button onClick={openCreate} disabled={!templatesEnabled}>
             <Plus size={16} className="mr-2" />
             New Template
           </Button>
         )}
       </div>
+
+      {!templatesEnabled && (
+        <SubscriptionUpgradeBanner
+          title="Message Templates Locked"
+          description="Reusable WhatsApp templates require a PRO or ENTERPRISE subscription."
+        />
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>

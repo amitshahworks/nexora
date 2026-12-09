@@ -2,7 +2,25 @@ import { AxiosError } from "axios";
 
 interface ApiErrorBody {
   message?: string;
+  code?: string;
   errors?: Record<string, string[] | undefined>;
+}
+
+export function getApiErrorCode(error: unknown): string | undefined {
+  if (error instanceof AxiosError) {
+    const data = error.response?.data as ApiErrorBody | undefined;
+    return typeof data?.code === "string" ? data.code : undefined;
+  }
+  return undefined;
+}
+
+export function isSubscriptionRestrictedError(error: unknown): boolean {
+  const code = getApiErrorCode(error);
+  return (
+    code === "FEATURE_NOT_AVAILABLE" ||
+    code === "PLAN_LIMIT_REACHED" ||
+    code === "TEST_MODE_BLOCKED_IN_PRODUCTION"
+  );
 }
 
 export function getApiErrorMessage(

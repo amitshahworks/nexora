@@ -1,7 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { randomBytes } = require("node:crypto");
+const {
+  createHmac,
+  createSign,
+  generateKeyPairSync,
+  randomBytes,
+} = require("node:crypto");
 const http = require("node:http");
 const { PassThrough, Readable } = require("node:stream");
 const { test } = require("node:test");
@@ -16,13 +21,19 @@ const {
   CommunicationDirection,
   CommunicationProviderType,
   CommunicationStatus,
+  EmailOtpPurpose,
   FollowUpStatus,
   LeadStage,
   LeadStatus,
   PaymentMethod,
+  Plan,
   Role,
+  SubscriptionPaymentMode,
+  SubscriptionStatus,
 } = require("@prisma/client");
-const { createHmac } = require("node:crypto");
+const { SubscriptionService, subscriptionService } = require("../dist/src/modules/subscription/subscription.service.js");
+const { clearGoogleJwksCache } = require("../dist/src/modules/auth/google-auth.helper.js");
+const { clearConsumedGoogleJtiCache } = require("../dist/src/modules/auth/auth.service.js");
 
 const { prisma } = require("../dist/src/config/prisma.js");
 const { AppError } = require("../dist/src/utils/app-error.js");
@@ -213,15 +224,23 @@ test("AuthService hashes and rotates refresh tokens and prevents login status en
 
 test("UserService blocks Super Admin cross-boundary role assignments and clears refreshToken", async (t) => {
   let updatedData = null;
+  stub(t, prisma, "$transaction", async (cb) =>
+    cb({
+      user: {
+        count: async () => 1,
+        update: async (args) => {
+          updatedData = args.data;
+          return { id: "tenant-user", ...args.data };
+        },
+      },
+    })
+  );
   stub(t, prisma.user, "findFirst", async () => ({
     id: "tenant-user",
     organizationId: "org-a",
     role: Role.COUNSELOR,
+    isActive: true,
   }));
-  stub(t, prisma.user, "update", async (args) => {
-    updatedData = args.data;
-    return { id: "tenant-user", ...args.data };
-  });
 
   const userService = new UserService();
   await assert.rejects(
@@ -301,6 +320,23 @@ test("LeadController.exportLeads sanitizes spreadsheet formula injection", async
 });
 
 test("LeadService validates query filters, caps CSV import rows, syncs terminal status/stage, and logs UPDATED", async (t) => {
+  stub(t, prisma.organization, "findUnique", async () => ({
+    id: "org-a",
+    name: "Org A",
+    isActive: true,
+    plan: "PRO",
+    creationSource: "LEGACY",
+    subscriptionManagement: "LEGACY_MANAGED",
+    subscriptionStatus: "ACTIVE",
+    currentPeriodStart: null,
+    currentPeriodEnd: null,
+    complimentaryExpiresAt: null,
+    cancelAtPeriodEnd: false,
+    cancelledAt: null,
+    customMaxLeads: null,
+    customMaxUsers: null,
+    customFeatures: null,
+  }));
   const leadService = new LeadService();
   leadService.automationExecutor.execute = async () => ({ executed: false });
 
@@ -610,6 +646,23 @@ test("AutomationExecutor executes DB rules, evaluates conditions, prevents dupli
   stub(t, prisma.organization, "findFirst", async () => ({
     id: "org-a",
     name: "Nexora Institute",
+  }));
+  stub(t, prisma.organization, "findUnique", async () => ({
+    id: "org-a",
+    name: "Nexora Institute",
+    isActive: true,
+    plan: "PRO",
+    creationSource: "LEGACY",
+    subscriptionManagement: "LEGACY_MANAGED",
+    subscriptionStatus: "ACTIVE",
+    currentPeriodStart: null,
+    currentPeriodEnd: null,
+    complimentaryExpiresAt: null,
+    cancelAtPeriodEnd: false,
+    cancelledAt: null,
+    customMaxLeads: null,
+    customMaxUsers: null,
+    customFeatures: null,
   }));
   stub(t, prisma.user, "findFirst", async () => ({
     id: "admin-a",
@@ -1511,4 +1564,1462 @@ test("Meta /webhooks/meta verifies native X-Hub-Signature-256 and updates delive
   });
   assert.equal(validSigRes.status, 200);
   assert.equal(updatedStatus, CommunicationStatus.DELIVERED);
+});
+
+function createSignedGoogleToken(privateKeyPem, payload, kid = "test-kid-1") {
+  const headerSeg = Buffer.from(
+    JSON.stringify({ alg: "RS256", typ: "JWT", kid })
+  ).toString("base64url");
+  const payloadSeg = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signer = createSign("RSA-SHA256");
+  signer.update(`${headerSeg}.${payloadSeg}`);
+  const sigSeg = signer.sign(privateKeyPem).toString("base64url");
+  return `${headerSeg}.${payloadSeg}.${sigSeg}`;
+}
+
+test("Registration Email OTP enforces Brevo fail-closed, keyed hashing, 60s cooldown, 5 attempts, expiry, and FREE org provisioning", async (t) => {
+  setJwtEnv(t);
+  const bcrypt = require("bcrypt");
+  const origFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+    delete process.env.BREVO_API_KEY;
+    delete process.env.EMAIL_FROM_ADDRESS;
+  });
+
+  // 1. Fails closed when Brevo config is missing without leaving wedged OTP
+  delete process.env.BREVO_API_KEY;
+  delete process.env.EMAIL_FROM_ADDRESS;
+
+  const otpStore = [];
+  let deletedIds = [];
+  stub(t, prisma.user, "findUnique", async () => null);
+  stub(t, prisma.organization, "findUnique", async () => null);
+  stub(t, prisma, "$transaction", async (cb) =>
+    cb({
+      emailOtp: {
+        findFirst: async (args) => {
+          const filtered = otpStore.filter(
+            (r) =>
+              r.email === args.where.email &&
+              r.purpose === args.where.purpose &&
+              r.consumedAt === null
+          );
+          return filtered[filtered.length - 1] || null;
+        },
+        updateMany: async (args) => {
+          let count = 0;
+          for (const r of otpStore) {
+            if (
+              (!args.where.id || r.id === args.where.id) &&
+              (!args.where.email || r.email === args.where.email) &&
+              (!args.where.purpose || r.purpose === args.where.purpose) &&
+              r.consumedAt === null &&
+              (!args.where.expiresAt?.gt || r.expiresAt > args.where.expiresAt.gt) &&
+              (args.where.attempts?.lt === undefined || r.attempts < args.where.attempts.lt)
+            ) {
+              Object.assign(r, args.data);
+              count += 1;
+            }
+          }
+          return { count };
+        },
+        create: async (args) => {
+          const row = {
+            id: `otp-${otpStore.length + 1}`,
+            consumedAt: null,
+            ...args.data,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+          otpStore.push(row);
+          return row;
+        },
+      },
+      user: {
+        findUnique: async () => null,
+        create: async (args) => ({ id: "new-admin-1", ...args.data }),
+      },
+      organization: {
+        create: async (args) => ({
+          id: "new-org-1",
+          ...args.data,
+          plan: args.data.plan || Plan.FREE,
+        }),
+      },
+    })
+  );
+  stub(t, prisma.emailOtp, "delete", async (args) => {
+    deletedIds.push(args.where.id);
+    const idx = otpStore.findIndex((r) => r.id === args.where.id);
+    if (idx >= 0) otpStore.splice(idx, 1);
+    return { id: args.where.id };
+  });
+
+  const missingBrevo = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/request-otp",
+    body: {
+      organizationName: "Alpha College",
+      name: "Alice Admin",
+      email: "Alice@Alpha.edu",
+      password: "Password!123",
+      confirmPassword: "Password!123",
+    },
+  });
+  assert.equal(missingBrevo.status, 503);
+  assert.equal(deletedIds.length, 1);
+  assert.equal(otpStore.length, 0);
+
+  // 2. Configure Brevo mock and capture 6-digit OTP
+  process.env.BREVO_API_KEY = "brevo-test-key";
+  process.env.EMAIL_FROM_ADDRESS = "noreply@nexora.test";
+  let lastSentOtp = null;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(String(url), "https://api.brevo.com/v3/smtp/email");
+    assert.equal(init.headers["api-key"], "brevo-test-key");
+    const parsed = JSON.parse(String(init.body));
+    assert.equal(parsed.to[0].email, "alice@alpha.edu");
+    const m = /\b(\d{6})\b/.exec(parsed.textContent);
+    lastSentOtp = m ? m[1] : null;
+    return { ok: true, status: 201, json: async () => ({ messageId: "m-1" }) };
+  };
+
+  const otpRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register",
+    body: {
+      organizationName: "Alpha College",
+      name: "Alice Admin",
+      email: "Alice@Alpha.edu",
+      password: "Password!123",
+      confirmPassword: "Password!123",
+    },
+  });
+  assert.equal(otpRes.status, 200);
+  assert.equal(otpRes.body.data.verificationRequired, true);
+  assert.ok(/^\d{6}$/.test(lastSentOtp));
+  assert.equal(otpStore.length, 1);
+  assert.notEqual(otpStore[0].otpHash, lastSentOtp);
+  assert.ok(!JSON.stringify(otpStore[0].payload).includes("Password!123"));
+  assert.equal(
+    await bcrypt.compare("Password!123", otpStore[0].payload.passwordHash),
+    true
+  );
+
+  // 3. Enforce 60s resend cooldown
+  const resendTooSoon = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/request-otp",
+    body: {
+      organizationName: "Alpha College",
+      name: "Alice Admin",
+      email: "alice@alpha.edu",
+      password: "Password!123",
+      confirmPassword: "Password!123",
+    },
+  });
+  assert.equal(resendTooSoon.status, 429);
+
+  // 4. Enforce max 5 wrong OTP attempts
+  stub(t, prisma.emailOtp, "findFirst", async (args) => {
+    const filtered = otpStore.filter(
+      (r) =>
+        r.email === args.where.email &&
+        r.purpose === args.where.purpose &&
+        r.consumedAt === null
+    );
+    return filtered[filtered.length - 1] || null;
+  });
+  stub(t, prisma.emailOtp, "updateMany", async (args) => {
+    let count = 0;
+    for (const r of otpStore) {
+      if (r.id === args.where.id && r.consumedAt === null) {
+        if (args.data.attempts?.increment) {
+          r.attempts += args.data.attempts.increment;
+        }
+        if (args.data.consumedAt) {
+          r.consumedAt = args.data.consumedAt;
+        }
+        count += 1;
+      }
+    }
+    return { count };
+  });
+
+  const wrongOtp = lastSentOtp === "000000" ? "111111" : "000000";
+  for (let i = 1; i <= 5; i++) {
+    const badAttempt = await invokeApp({
+      method: "POST",
+      url: "/api/auth/register/verify-otp",
+      body: { email: "alice@alpha.edu", otp: wrongOtp },
+    });
+    assert.equal(badAttempt.status, 400);
+  }
+  assert.equal(otpStore[0].attempts, 5);
+  assert.ok(otpStore[0].consumedAt instanceof Date);
+
+  // Even the real OTP fails now after 5 failed attempts
+  const afterMax = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/verify-otp",
+    body: { email: "alice@alpha.edu", otp: lastSentOtp },
+  });
+  assert.equal(afterMax.status, 400);
+
+  // 5. Simulate cooldown elapsed -> issue new OTP, test expiry & valid verification
+  otpStore[0].lastSentAt = new Date(Date.now() - 61_000);
+  otpStore[0].consumedAt = new Date();
+  const secondOtpRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/request-otp",
+    body: {
+      organizationName: "Alpha College",
+      name: "Alice Admin",
+      email: "alice@alpha.edu",
+      password: "Password!123",
+      confirmPassword: "Password!123",
+    },
+  });
+  assert.equal(secondOtpRes.status, 200);
+  const freshOtp = lastSentOtp;
+
+  // Expired OTP fails
+  otpStore[1].expiresAt = new Date(Date.now() - 1000);
+  const expiredVerify = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/verify-otp",
+    body: { email: "alice@alpha.edu", otp: freshOtp },
+  });
+  assert.equal(expiredVerify.status, 400);
+
+  // Restore valid expiry & complete verification -> creates FREE org & ADMIN user
+  otpStore[1].expiresAt = new Date(Date.now() + 600_000);
+  stub(t, prisma.user, "update", async (args) => ({ id: args.where.id, ...args.data }));
+  const verifyOk = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/verify-otp",
+    body: { email: "alice@alpha.edu", otp: freshOtp },
+  });
+  assert.equal(verifyOk.status, 201);
+  assert.equal(verifyOk.body.data.organization.plan, Plan.FREE);
+  assert.equal(verifyOk.body.data.user.role, Role.ADMIN);
+  assert.ok(verifyOk.body.data.accessToken);
+  assert.ok(verifyOk.body.data.refreshToken);
+
+  // Single-use consumption prevents OTP replay
+  const replay = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/verify-otp",
+    body: { email: "alice@alpha.edu", otp: freshOtp },
+  });
+  assert.equal(replay.status, 400);
+
+  // Duplicate email registration rejected
+  stub(t, prisma.user, "findUnique", async () => ({ id: "existing-user" }));
+  const duplicateReg = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/request-otp",
+    body: {
+      organizationName: "Alpha Two",
+      name: "Alice Admin",
+      email: "alice@alpha.edu",
+      password: "Password!123",
+      confirmPassword: "Password!123",
+    },
+  });
+  assert.equal(duplicateReg.status, 400);
+});
+
+test("Google OIDC verification, FREE org signup, privileged linking guard, SUPER_ADMIN denial, and legacy login policy", async (t) => {
+  setJwtEnv(t);
+  clearGoogleJwksCache();
+  clearConsumedGoogleJtiCache();
+  const bcrypt = require("bcrypt");
+
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+  });
+  const publicJwk = {
+    ...publicKey.export({ format: "jwk" }),
+    kid: "google-key-1",
+    alg: "RS256",
+    use: "sig",
+  };
+
+  process.env.GOOGLE_CLIENT_ID = "nexora-google-client-id.apps.googleusercontent.com";
+  const origFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+    clearGoogleJwksCache();
+    clearConsumedGoogleJtiCache();
+    delete process.env.GOOGLE_CLIENT_ID;
+  });
+
+  globalThis.fetch = async (url) => {
+    assert.equal(String(url), "https://www.googleapis.com/oauth2/v3/certs");
+    return {
+      ok: true,
+      headers: { get: () => "public, max-age=300" },
+      json: async () => ({ keys: [publicJwk] }),
+    };
+  };
+
+  const now = Math.floor(Date.now() / 1000);
+  const baseClaims = {
+    iss: "https://accounts.google.com",
+    aud: process.env.GOOGLE_CLIENT_ID,
+    sub: "google-sub-123",
+    email: "founder@newcollege.edu",
+    email_verified: true,
+    name: "Founder Name",
+    iat: now - 10,
+    exp: now + 3600,
+    jti: "jti-1",
+  };
+
+  // 1. Invalid tokens (expired, wrong aud, wrong iss, unverified email) all reject 401
+  for (const invalidClaims of [
+    { ...baseClaims, exp: now - 60 },
+    { ...baseClaims, aud: "wrong-client-id" },
+    { ...baseClaims, iss: "https://evil.example.com" },
+    { ...baseClaims, email_verified: false },
+  ]) {
+    const badTok = createSignedGoogleToken(
+      privateKey.export({ format: "pem", type: "pkcs8" }),
+      invalidClaims,
+      "google-key-1"
+    );
+    const res = await invokeApp({
+      method: "POST",
+      url: "/api/auth/google",
+      body: { idToken: badTok },
+    });
+    assert.equal(res.status, 401);
+  }
+
+  // 2. New Google user creates FREE organization & ADMIN account with nullable password
+  let createdGoogleUser = null;
+  stub(t, prisma.user, "findUnique", async () => null);
+  stub(t, prisma.organization, "findUnique", async () => null);
+  stub(t, prisma, "$transaction", async (cb) =>
+    cb({
+      organization: {
+        create: async (args) => ({ id: "org-g1", ...args.data }),
+      },
+      user: {
+        create: async (args) => {
+          createdGoogleUser = { id: "user-g1", ...args.data };
+          return createdGoogleUser;
+        },
+      },
+    })
+  );
+  stub(t, prisma.user, "update", async (args) => ({ id: args.where.id, ...args.data }));
+
+  const validToken = createSignedGoogleToken(
+    privateKey.export({ format: "pem", type: "pkcs8" }),
+    baseClaims,
+    "google-key-1"
+  );
+  const newGoogleRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/google",
+    body: { idToken: validToken, organizationName: "Google Academy" },
+  });
+  assert.equal(newGoogleRes.status, 200);
+  assert.equal(newGoogleRes.body.data.organization.plan, Plan.FREE);
+  assert.equal(newGoogleRes.body.data.user.role, Role.ADMIN);
+  assert.equal(newGoogleRes.body.data.isNewOrganization, true);
+  assert.equal(createdGoogleUser.password, null);
+  assert.equal(createdGoogleUser.googleId, "google-sub-123");
+
+  // 3. SUPER_ADMIN account cannot sign in or link with Google
+  stub(t, prisma.user, "findUnique", async (args) => {
+    if (args.where.googleId || args.where.email) {
+      return {
+        id: "super-1",
+        name: "Platform Super Admin",
+        email: "founder@newcollege.edu",
+        role: Role.SUPER_ADMIN,
+        organizationId: null,
+        organization: null,
+        password: await bcrypt.hash("SuperPass!123", 4),
+        googleId: null,
+        emailVerified: false,
+        isActive: true,
+      };
+    }
+    return null;
+  });
+  const superTokenCheck = createSignedGoogleToken(
+    privateKey.export({ format: "pem", type: "pkcs8" }),
+    { ...baseClaims, jti: "jti-super-deny" },
+    "google-key-1"
+  );
+  const superDeny = await invokeApp({
+    method: "POST",
+    url: "/api/auth/google",
+    body: { idToken: superTokenCheck },
+  });
+  assert.equal(superDeny.status, 403);
+
+  // 4. Existing legacy/ADMIN password account requires explicit password link verification (409 -> /google/link)
+  const adminPasswordHash = await bcrypt.hash("AdminSecret!1", 4);
+  let storedGoogleId = null;
+  stub(t, prisma.user, "findUnique", async (args) => {
+    if (args.where.googleId) {
+      return storedGoogleId
+        ? {
+            id: "admin-legacy",
+            name: "Legacy Admin",
+            email: "founder@newcollege.edu",
+            role: Role.ADMIN,
+            organizationId: "org-legacy",
+            organization: {
+              id: "org-legacy",
+              name: "Legacy Org",
+              slug: "legacy-org",
+              plan: Plan.PRO,
+              isActive: true,
+            },
+            password: adminPasswordHash,
+            googleId: storedGoogleId,
+            emailVerified: true,
+            requiresEmailVerification: false,
+            isActive: true,
+          }
+        : null;
+    }
+    if (args.where.email === "founder@newcollege.edu") {
+      return {
+        id: "admin-legacy",
+        name: "Legacy Admin",
+        email: "founder@newcollege.edu",
+        role: Role.ADMIN,
+        organizationId: "org-legacy",
+        organization: {
+          id: "org-legacy",
+          name: "Legacy Org",
+          slug: "legacy-org",
+          plan: Plan.PRO,
+          isActive: true,
+        },
+        password: adminPasswordHash,
+        googleId: storedGoogleId,
+        emailVerified: false,
+        requiresEmailVerification: false,
+        isActive: true,
+      };
+    }
+    return null;
+  });
+
+  // Legacy unverified user can still sign in with password cleanly without being locked out
+  const legacyLogin = await invokeApp({
+    method: "POST",
+    url: "/api/auth/login",
+    body: { email: "founder@newcollege.edu", password: "AdminSecret!1" },
+  });
+  assert.equal(legacyLogin.status, 200);
+
+  const needsLinkToken = createSignedGoogleToken(
+    privateKey.export({ format: "pem", type: "pkcs8" }),
+    { ...baseClaims, jti: "jti-needs-link" },
+    "google-key-1"
+  );
+  // Unlinked Google login on existing ADMIN rejects with 409 GOOGLE_LINK_VERIFICATION_REQUIRED
+  const needsLink = await invokeApp({
+    method: "POST",
+    url: "/api/auth/google",
+    body: { idToken: needsLinkToken },
+  });
+  assert.equal(needsLink.status, 409);
+  assert.equal(needsLink.body.code, "GOOGLE_LINK_VERIFICATION_REQUIRED");
+
+  // Linking with wrong password rejects 401
+  const wrongLinkPwd = await invokeApp({
+    method: "POST",
+    url: "/api/auth/google/link",
+    body: { idToken: needsLinkToken, password: "WrongPassword!1" },
+  });
+  assert.equal(wrongLinkPwd.status, 401);
+
+  // Linking with fresh token & valid password preserves org & role
+  const linkToken2 = createSignedGoogleToken(
+    privateKey.export({ format: "pem", type: "pkcs8" }),
+    { ...baseClaims, jti: "jti-2" },
+    "google-key-1"
+  );
+  stub(t, prisma.user, "update", async (args) => {
+    if (args.data.googleId) {
+      storedGoogleId = args.data.googleId;
+    }
+    return {
+      id: "admin-legacy",
+      name: "Legacy Admin",
+      email: "founder@newcollege.edu",
+      role: Role.ADMIN,
+      organizationId: "org-legacy",
+      organization: {
+        id: "org-legacy",
+        name: "Legacy Org",
+        slug: "legacy-org",
+        plan: Plan.PRO,
+        isActive: true,
+      },
+      googleId: storedGoogleId,
+      emailVerified: true,
+    };
+  });
+
+  const linkOk = await invokeApp({
+    method: "POST",
+    url: "/api/auth/google/link",
+    body: { idToken: linkToken2, password: "AdminSecret!1" },
+  });
+  assert.equal(linkOk.status, 200);
+  assert.equal(linkOk.body.data.user.organizationId, "org-legacy");
+  assert.equal(linkOk.body.data.user.role, Role.ADMIN);
+
+  // Replaying same Google jti on /google/link rejects 401
+  const linkReplay = await invokeApp({
+    method: "POST",
+    url: "/api/auth/google/link",
+    body: { idToken: linkToken2, password: "AdminSecret!1" },
+  });
+  assert.equal(linkReplay.status, 401);
+});
+
+test("Forgot password OTP, reset password session revocation, and change password (password + Google-only)", async (t) => {
+  setJwtEnv(t);
+  clearGoogleJwksCache();
+  clearConsumedGoogleJtiCache();
+  const bcrypt = require("bcrypt");
+
+  process.env.BREVO_API_KEY = "brevo-test-key";
+  process.env.EMAIL_FROM_ADDRESS = "noreply@nexora.test";
+  process.env.GOOGLE_CLIENT_ID = "nexora-google-client-id.apps.googleusercontent.com";
+
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+  });
+  const publicJwk = {
+    ...publicKey.export({ format: "jwk" }),
+    kid: "google-key-2",
+    alg: "RS256",
+    use: "sig",
+  };
+
+  const origFetch = globalThis.fetch;
+  let sentEmails = 0;
+  let lastOtp = null;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+    clearGoogleJwksCache();
+    clearConsumedGoogleJtiCache();
+    delete process.env.BREVO_API_KEY;
+    delete process.env.EMAIL_FROM_ADDRESS;
+    delete process.env.GOOGLE_CLIENT_ID;
+  });
+
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("googleapis.com/oauth2/v3/certs")) {
+      return {
+        ok: true,
+        headers: { get: () => "public, max-age=300" },
+        json: async () => ({ keys: [publicJwk] }),
+      };
+    }
+    sentEmails += 1;
+    const parsed = JSON.parse(String(init.body));
+    const m = /\b(\d{6})\b/.exec(parsed.textContent);
+    lastOtp = m ? m[1] : null;
+    return { ok: true, status: 201, json: async () => ({ messageId: "m-reset" }) };
+  };
+
+  const resetUser = {
+    id: "user-reset-1",
+    name: "Counselor Reset",
+    email: "counselor@college.edu",
+    role: Role.COUNSELOR,
+    organizationId: "org-1",
+    isActive: true,
+    emailVerified: true,
+    emailVerifiedAt: new Date(),
+    password: await bcrypt.hash("OldPassword!1", 4),
+    googleId: "google-reset-sub",
+    refreshToken: "old-hashed-refresh-token",
+    organization: { isActive: true },
+  };
+
+  const otps = [];
+  const resetSessions = [];
+
+  const legacyUnverifiedUser = {
+    id: "user-legacy-unverified",
+    name: "Legacy Unverified",
+    email: "legacy@nexorauniversity.edu",
+    role: Role.ADMIN,
+    organizationId: "org-1",
+    isActive: true,
+    emailVerified: false,
+    emailVerifiedAt: null,
+    password: "hash",
+    organization: { isActive: true },
+  };
+  const superAdminResetTarget = {
+    id: "user-sa-target",
+    name: "Super Admin",
+    email: "superadmin@nexora.ai",
+    role: Role.SUPER_ADMIN,
+    organizationId: null,
+    isActive: true,
+    emailVerified: true,
+    emailVerifiedAt: new Date(),
+    password: "hash",
+    organization: null,
+  };
+
+  stub(t, prisma.user, "findUnique", async (args) => {
+    if (args.where.email === resetUser.email || args.where.id === resetUser.id) {
+      return resetUser;
+    }
+    if (args.where.email === legacyUnverifiedUser.email) {
+      return legacyUnverifiedUser;
+    }
+    if (args.where.email === superAdminResetTarget.email) {
+      return superAdminResetTarget;
+    }
+    return null;
+  });
+  stub(t, prisma.emailOtp, "findFirst", async (args) => {
+    const list = otps.filter(
+      (r) =>
+        r.email === args.where.email &&
+        r.purpose === args.where.purpose &&
+        r.consumedAt === null
+    );
+    return list[list.length - 1] || null;
+  });
+  stub(t, prisma.passwordResetSession, "findUnique", async (args) => {
+    const found = resetSessions.find((s) => s.tokenHash === args.where.tokenHash);
+    return found ? { ...found, user: resetUser } : null;
+  });
+  stub(t, prisma, "$transaction", async (cb) =>
+    cb({
+      emailOtp: {
+        findFirst: async (args) => {
+          const list = otps.filter(
+            (r) =>
+              r.email === args.where.email &&
+              r.purpose === args.where.purpose &&
+              r.consumedAt === null
+          );
+          return list[list.length - 1] || null;
+        },
+        updateMany: async (args) => {
+          let count = 0;
+          for (const r of otps) {
+            if (
+              (!args.where.id || r.id === args.where.id) &&
+              (!args.where.email || r.email === args.where.email) &&
+              (!args.where.purpose || r.purpose === args.where.purpose) &&
+              r.consumedAt === null &&
+              (!args.where.expiresAt?.gt || r.expiresAt > args.where.expiresAt.gt) &&
+              (args.where.attempts?.lt === undefined || r.attempts < args.where.attempts.lt)
+            ) {
+              Object.assign(r, args.data);
+              count += 1;
+            }
+          }
+          return { count };
+        },
+        create: async (args) => {
+          const row = {
+            id: `rotp-${otps.length + 1}`,
+            consumedAt: null,
+            ...args.data,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+          otps.push(row);
+          return row;
+        },
+      },
+      passwordResetSession: {
+        updateMany: async (args) => {
+          let count = 0;
+          for (const s of resetSessions) {
+            if (
+              (!args.where.id || s.id === args.where.id) &&
+              (!args.where.userId || s.userId === args.where.userId) &&
+              s.consumedAt === null &&
+              (!args.where.expiresAt?.gt || s.expiresAt > args.where.expiresAt.gt)
+            ) {
+              Object.assign(s, args.data);
+              count += 1;
+            }
+          }
+          return { count };
+        },
+        create: async (args) => {
+          const row = { id: `rs-${resetSessions.length + 1}`, consumedAt: null, ...args.data };
+          resetSessions.push(row);
+          return row;
+        },
+      },
+      user: {
+        update: async (args) => {
+          Object.assign(resetUser, args.data);
+          return resetUser;
+        },
+      },
+    })
+  );
+  stub(t, prisma.user, "update", async (args) => {
+    Object.assign(resetUser, args.data);
+    return resetUser;
+  });
+
+  // 1. Generic response prevents enumeration on unknown, legacy unverified, or SUPER_ADMIN email without sending email
+  const unknownRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    body: { email: "nobody@unknown.edu" },
+  });
+  assert.equal(unknownRes.status, 200);
+  assert.equal(sentEmails, 0);
+
+  const legacyForgot = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    body: { email: "legacy@nexorauniversity.edu" },
+  });
+  assert.equal(legacyForgot.status, 200);
+  assert.equal(sentEmails, 0);
+
+  const saForgot = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    body: { email: "superadmin@nexora.ai" },
+  });
+  assert.equal(saForgot.status, 200);
+  assert.equal(sentEmails, 0);
+
+  // 2. Valid user receives OTP; second request within 60s silently suppresses duplicate send
+  const forgotOk = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    body: { email: "counselor@college.edu" },
+  });
+  assert.equal(forgotOk.status, 200);
+  assert.equal(sentEmails, 1);
+  assert.ok(/^\d{6}$/.test(lastOtp));
+
+  const forgotWithinCooldown = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    body: { email: "counselor@college.edu" },
+  });
+  assert.equal(forgotWithinCooldown.status, 200);
+  assert.equal(sentEmails, 1);
+
+  // 3. Verify OTP issues single-use resetToken; reset password revokes refreshToken
+  const verifyResetRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password/verify-otp",
+    body: { email: "counselor@college.edu", otp: lastOtp },
+  });
+  assert.equal(verifyResetRes.status, 200);
+  const resetToken = verifyResetRes.body.data.resetToken;
+  assert.ok(resetToken);
+
+  const resetOk = await invokeApp({
+    method: "POST",
+    url: "/api/auth/reset-password",
+    body: {
+      resetToken,
+      newPassword: "NewPassword!2",
+      confirmPassword: "NewPassword!2",
+    },
+  });
+  assert.equal(resetOk.status, 200);
+  assert.equal(resetUser.refreshToken, null);
+  assert.equal(await bcrypt.compare("NewPassword!2", resetUser.password), true);
+
+  // Replaying consumed resetToken fails
+  const resetReplay = await invokeApp({
+    method: "POST",
+    url: "/api/auth/reset-password",
+    body: {
+      resetToken,
+      newPassword: "AnotherPassword!3",
+      confirmPassword: "AnotherPassword!3",
+    },
+  });
+  assert.equal(resetReplay.status, 400);
+
+  // 4. Authenticated Change Password revokes refresh session
+  resetUser.refreshToken = "active-refresh-hash";
+  const accessToken = generateAccessToken({
+    userId: resetUser.id,
+    organizationId: resetUser.organizationId,
+    role: resetUser.role,
+  });
+
+  const wrongCurrent = await invokeApp({
+    method: "POST",
+    url: "/api/auth/change-password",
+    headers: { authorization: `Bearer ${accessToken}` },
+    body: {
+      currentPassword: "WrongCurrent!9",
+      newPassword: "ChangedPassword!4",
+      confirmPassword: "ChangedPassword!4",
+    },
+  });
+  assert.equal(wrongCurrent.status, 401);
+
+  const changeOk = await invokeApp({
+    method: "POST",
+    url: "/api/auth/change-password",
+    headers: { authorization: `Bearer ${accessToken}` },
+    body: {
+      currentPassword: "NewPassword!2",
+      newPassword: "ChangedPassword!4",
+      confirmPassword: "ChangedPassword!4",
+    },
+  });
+  assert.equal(changeOk.status, 200);
+  assert.equal(resetUser.refreshToken, null);
+  assert.equal(
+    await bcrypt.compare("ChangedPassword!4", resetUser.password),
+    true
+  );
+
+  // 5. Google-only user (password: null) requires valid Google reauthentication to set password
+  resetUser.password = null;
+  resetUser.refreshToken = "google-refresh-hash";
+  const nowSec = Math.floor(Date.now() / 1000);
+  const wrongGoogleTok = createSignedGoogleToken(
+    privateKey.export({ format: "pem", type: "pkcs8" }),
+    {
+      iss: "https://accounts.google.com",
+      aud: process.env.GOOGLE_CLIENT_ID,
+      sub: "different-google-sub",
+      email: resetUser.email,
+      email_verified: true,
+      exp: nowSec + 3600,
+      jti: "reauth-wrong-1",
+    },
+    "google-key-2"
+  );
+  const googleReauthMismatch = await invokeApp({
+    method: "POST",
+    url: "/api/auth/change-password",
+    headers: { authorization: `Bearer ${accessToken}` },
+    body: {
+      googleIdToken: wrongGoogleTok,
+      newPassword: "SetFromGoogle!5",
+      confirmPassword: "SetFromGoogle!5",
+    },
+  });
+  assert.equal(googleReauthMismatch.status, 401);
+
+  const validGoogleReauthTok = createSignedGoogleToken(
+    privateKey.export({ format: "pem", type: "pkcs8" }),
+    {
+      iss: "https://accounts.google.com",
+      aud: process.env.GOOGLE_CLIENT_ID,
+      sub: resetUser.googleId,
+      email: resetUser.email,
+      email_verified: true,
+      exp: nowSec + 3600,
+      jti: "reauth-ok-1",
+    },
+    "google-key-2"
+  );
+  const googleChangeOk = await invokeApp({
+    method: "POST",
+    url: "/api/auth/change-password",
+    headers: { authorization: `Bearer ${accessToken}` },
+    body: {
+      googleIdToken: validGoogleReauthTok,
+      newPassword: "SetFromGoogle!5",
+      confirmPassword: "SetFromGoogle!5",
+    },
+  });
+  assert.equal(googleChangeOk.status, 200);
+  assert.equal(resetUser.refreshToken, null);
+  assert.equal(
+    await bcrypt.compare("SetFromGoogle!5", resetUser.password),
+    true
+  );
+});
+
+test("SubscriptionService enforces plan entitlements, concurrency-safe limits, expiry downgrades, and legacy preservation", async (t) => {
+  const service = new SubscriptionService();
+  const plansPayload = service.getPublicPlans();
+  assert.equal(plansPayload.plans.length, 3);
+  const byPlan = Object.fromEntries(plansPayload.plans.map((p) => [p.plan, p]));
+  assert.equal(byPlan.FREE.monthlyPriceInr, 0);
+  assert.equal(byPlan.FREE.maxLeads, 50);
+  assert.equal(byPlan.FREE.maxActiveUsers, 2);
+  assert.equal(byPlan.PRO.monthlyPriceInr, 1499);
+  assert.equal(byPlan.PRO.maxLeads, 2000);
+  assert.equal(byPlan.PRO.maxActiveUsers, 10);
+  assert.equal(byPlan.ENTERPRISE.monthlyPriceInr, 4999);
+  assert.equal(byPlan.ENTERPRISE.maxLeads, null);
+  assert.equal(byPlan.ENTERPRISE.maxActiveUsers, null);
+
+  let orgRow = {
+    id: "org-sub-1",
+    name: "Sunrise Academy",
+    isActive: true,
+    plan: Plan.FREE,
+    creationSource: "SELF_SERVE_OTP",
+    subscriptionManagement: "SELF_SERVE",
+    subscriptionStatus: SubscriptionStatus.FREE,
+    currentPeriodStart: null,
+    currentPeriodEnd: null,
+    complimentaryExpiresAt: null,
+    cancelAtPeriodEnd: false,
+    cancelledAt: null,
+    customMaxLeads: null,
+    customMaxUsers: null,
+    customFeatures: null,
+  };
+  let leadsCount = 50;
+  let activeUsersCount = 2;
+  const auditLogs = [];
+
+  stub(t, prisma, "$executeRaw", async () => 1);
+  stub(t, prisma.organization, "findUnique", async () => orgRow);
+  stub(t, prisma.organization, "update", async (args) => {
+    orgRow = { ...orgRow, ...args.data };
+    return orgRow;
+  });
+  stub(t, prisma.lead, "count", async () => leadsCount);
+  stub(t, prisma.user, "count", async () => activeUsersCount);
+  stub(t, prisma.subscriptionAuditLog, "create", async (args) => {
+    auditLogs.push(args.data);
+    return args.data;
+  });
+
+  // 1. FREE blocks premium features with FEATURE_NOT_AVAILABLE
+  for (const locked of [
+    "ADMISSION_PAYMENTS",
+    "DOCUMENTS",
+    "CSV_IMPORT_EXPORT",
+    "MESSAGE_TEMPLATES",
+    "WHATSAPP_INTEGRATION",
+    "AI_ADMISSION_CALLING",
+    "AUTOMATED_FOLLOWUPS",
+    "ADVANCED_ANALYTICS",
+  ]) {
+    await assert.rejects(
+      service.assertFeatureEnabled(orgRow.id, locked),
+      (err) => err instanceof AppError && err.statusCode === 403 && err.code === "FEATURE_NOT_AVAILABLE"
+    );
+  }
+
+  // 2. Lead limit and active user limit return PLAN_LIMIT_REACHED
+  await assert.rejects(
+    service.assertWithinLeadLimit(prisma, orgRow.id, 1),
+    (err) => err instanceof AppError && err.statusCode === 403 && err.code === "PLAN_LIMIT_REACHED"
+  );
+  await assert.rejects(
+    service.assertWithinTeamMemberLimit(prisma, orgRow.id, 1),
+    (err) => err instanceof AppError && err.statusCode === 403 && err.code === "PLAN_LIMIT_REACHED"
+  );
+
+  // Reactivating inactive user enforces active member quota
+  stub(t, prisma, "$transaction", async (cb) => cb(prisma));
+  stub(t, prisma.user, "findFirst", async () => ({
+    id: "inactive-u",
+    organizationId: orgRow.id,
+    role: Role.COUNSELOR,
+    isActive: false,
+  }));
+  await assert.rejects(
+    new UserService().updateUserStatus("admin-1", Role.ADMIN, "inactive-u", orgRow.id, {
+      isActive: true,
+    }),
+    (err) => err instanceof AppError && err.statusCode === 403 && err.code === "PLAN_LIMIT_REACHED"
+  );
+
+  // 3. PENDING_PAYMENT does NOT unlock paid access
+  orgRow.plan = Plan.PRO;
+  orgRow.subscriptionStatus = SubscriptionStatus.PENDING_PAYMENT;
+  const pendingEntitlements = await service.getEffectiveEntitlements(orgRow.id);
+  assert.equal(pendingEntitlements.effectivePlan, Plan.FREE);
+
+  // 4. Expired complimentary PRO safely reverts to FREE while preserving over-limit CSV export
+  orgRow.plan = Plan.PRO;
+  orgRow.subscriptionManagement = "SUPER_ADMIN_MANAGED";
+  orgRow.subscriptionStatus = SubscriptionStatus.COMPLIMENTARY;
+  orgRow.complimentaryExpiresAt = new Date(Date.now() - 60_000);
+  leadsCount = 120; // Over FREE limit of 50 after downgrade
+
+  const downgraded = await service.getOrganizationSubscriptionSummary(orgRow.id);
+  assert.equal(downgraded.effectivePlan, Plan.FREE);
+  assert.equal(downgraded.subscriptionStatus, SubscriptionStatus.EXPIRED);
+  assert.equal(downgraded.overLeadLimit, true);
+  assert.ok(auditLogs.some((a) => a.action === "EXPIRED_DOWNGRADE"));
+  // Downgraded over-limit org can still export existing data without data loss
+  await service.assertCsvExportAllowed(orgRow.id);
+
+  // 5. LEGACY_MANAGED PRO org never auto-downgrades
+  orgRow.plan = Plan.PRO;
+  orgRow.subscriptionManagement = "LEGACY_MANAGED";
+  orgRow.subscriptionStatus = SubscriptionStatus.ACTIVE;
+  orgRow.currentPeriodEnd = null;
+  orgRow.complimentaryExpiresAt = null;
+  const legacyEntitlements = await service.getEffectiveEntitlements(orgRow.id);
+  assert.equal(legacyEntitlements.effectivePlan, Plan.PRO);
+});
+
+test("Express HTTP subscription routes enforce feature locks, RBAC, Razorpay order/signature/webhook, production test-mode guard, and Super Admin controls", async (t) => {
+  const prevKeyId = process.env.RAZORPAY_KEY_ID;
+  const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const prevWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevAllowTestProd = process.env.RAZORPAY_ALLOW_TEST_SUBSCRIPTION_ACTIVATION;
+
+  process.env.RAZORPAY_KEY_ID = "rzp_test_nexora_unit_key";
+  process.env.RAZORPAY_KEY_SECRET = "unit_razorpay_secret_123456";
+  process.env.RAZORPAY_WEBHOOK_SECRET = "unit_webhook_secret_654321";
+  process.env.NODE_ENV = "test";
+  delete process.env.RAZORPAY_ALLOW_TEST_SUBSCRIPTION_ACTIVATION;
+
+  t.after(() => {
+    if (prevKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKeyId;
+    if (prevKeySecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
+    if (prevWebhookSecret === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    else process.env.RAZORPAY_WEBHOOK_SECRET = prevWebhookSecret;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevAllowTestProd === undefined) delete process.env.RAZORPAY_ALLOW_TEST_SUBSCRIPTION_ACTIVATION;
+    else process.env.RAZORPAY_ALLOW_TEST_SUBSCRIPTION_ACTIVATION = prevAllowTestProd;
+  });
+
+  const users = new Map([
+    [
+      "super-1",
+      { id: "super-1", role: Role.SUPER_ADMIN, isActive: true, organizationId: null, organization: null },
+    ],
+    [
+      "admin-a",
+      {
+        id: "admin-a",
+        name: "Admin A",
+        email: "admin-a@org.edu",
+        role: Role.ADMIN,
+        isActive: true,
+        organizationId: "org-a",
+        organization: { id: "org-a", isActive: true },
+      },
+    ],
+    [
+      "counselor-a",
+      {
+        id: "counselor-a",
+        name: "Counselor A",
+        email: "counselor-a@org.edu",
+        role: Role.COUNSELOR,
+        isActive: true,
+        organizationId: "org-a",
+        organization: { id: "org-a", isActive: true },
+      },
+    ],
+  ]);
+
+  let orgA = {
+    id: "org-a",
+    name: "Org A",
+    slug: "org-a",
+    isActive: true,
+    plan: Plan.FREE,
+    creationSource: "SELF_SERVE_OTP",
+    subscriptionManagement: "SELF_SERVE",
+    subscriptionStatus: SubscriptionStatus.FREE,
+    currentPeriodStart: null,
+    currentPeriodEnd: null,
+    complimentaryExpiresAt: null,
+    cancelAtPeriodEnd: false,
+    cancelledAt: null,
+    customMaxLeads: null,
+    customMaxUsers: null,
+    customFeatures: null,
+  };
+
+  const payments = [];
+  const webhookEvents = new Set();
+  const auditLogs = [];
+
+  stub(t, prisma.user, "findUnique", async (args) => {
+    if (args.where.id) return users.get(args.where.id) || null;
+    return null;
+  });
+  stub(t, prisma.organization, "findUnique", async (args) =>
+    args.where.id === "org-a" ? orgA : null
+  );
+  stub(t, prisma.organization, "update", async (args) => {
+    orgA = { ...orgA, ...args.data };
+    return orgA;
+  });
+  stub(t, prisma.lead, "count", async () => 3);
+  stub(t, prisma.user, "count", async () => 1);
+  stub(t, prisma, "$transaction", async (cb) => cb(prisma));
+  stub(t, prisma.subscriptionPayment, "create", async (args) => {
+    const row = { id: `subpay-${payments.length + 1}`, createdAt: new Date(), ...args.data };
+    payments.push(row);
+    return row;
+  });
+  stub(t, prisma.subscriptionPayment, "findUnique", async (args) =>
+    payments.find((p) => p.gatewayOrderId === args.where.gatewayOrderId) || null
+  );
+  stub(t, prisma.subscriptionPayment, "update", async (args) => {
+    const idx = payments.findIndex((p) => p.id === args.where.id);
+    payments[idx] = { ...payments[idx], ...args.data };
+    return payments[idx];
+  });
+  stub(t, prisma.subscriptionPayment, "findMany", async () => payments);
+  stub(t, prisma.subscriptionAuditLog, "create", async (args) => {
+    const row = { id: `audit-${auditLogs.length + 1}`, createdAt: new Date(), ...args.data };
+    auditLogs.push(row);
+    return row;
+  });
+  stub(t, prisma.subscriptionAuditLog, "findMany", async () => auditLogs);
+  stub(t, prisma.subscriptionWebhookEvent, "create", async (args) => {
+    if (webhookEvents.has(args.data.eventId)) {
+      const err = new Error("Duplicate webhook event");
+      err.code = "P2002";
+      throw err;
+    }
+    webhookEvents.add(args.data.eventId);
+    return args.data;
+  });
+
+  const adminToken = generateAccessToken({ userId: "admin-a", organizationId: "org-a", role: Role.ADMIN });
+  const counselorToken = generateAccessToken({ userId: "counselor-a", organizationId: "org-a", role: Role.COUNSELOR });
+  const superToken = generateAccessToken({ userId: "super-1", organizationId: null, role: Role.SUPER_ADMIN });
+
+  // 1. Public plans catalog
+  const plansRes = await invokeApp({ method: "GET", url: "/api/subscriptions/plans" });
+  assert.equal(plansRes.status, 200);
+  assert.equal(plansRes.body.data.plans.length, 3);
+
+  // 2. Counselor cannot initiate checkout or read billing history
+  const counselorCheckout = await invokeApp({
+    method: "POST",
+    url: "/api/subscriptions/checkout/order",
+    headers: { authorization: `Bearer ${counselorToken}` },
+    body: { plan: "PRO" },
+  });
+  assert.equal(counselorCheckout.status, 403);
+
+  const counselorPayments = await invokeApp({
+    method: "GET",
+    url: "/api/subscriptions/payments",
+    headers: { authorization: `Bearer ${counselorToken}` },
+  });
+  assert.equal(counselorPayments.status, 403);
+
+  // 3. FREE org is blocked from premium CRM endpoints & background automations
+  const blockedSources = await invokeApp({
+    method: "GET",
+    url: "/api/dashboard/sources",
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(blockedSources.status, 403);
+  assert.equal(blockedSources.body.code, "FEATURE_NOT_AVAILABLE");
+
+  const blockedWhatsapp = await invokeApp({
+    method: "POST",
+    url: "/api/communications/whatsapp/send",
+    headers: { authorization: `Bearer ${adminToken}` },
+    body: { leadId: "lead-1", content: "Hello" },
+  });
+  assert.equal(blockedWhatsapp.status, 403);
+  assert.equal(blockedWhatsapp.body.code, "FEATURE_NOT_AVAILABLE");
+
+  const blockedAiCall = await invokeApp({
+    method: "POST",
+    url: "/api/communications/voice/initiate",
+    headers: { authorization: `Bearer ${adminToken}` },
+    body: { leadId: "lead-1" },
+  });
+  assert.equal(blockedAiCall.status, 403);
+  assert.equal(blockedAiCall.body.code, "FEATURE_NOT_AVAILABLE");
+
+  const blockedAutoExec = await new AutomationExecutor().execute({
+    event: AutomationEvent.LEAD_CREATED,
+    organizationId: "org-a",
+    leadId: "lead-1",
+    triggeredByUserId: "admin-a",
+  });
+  assert.equal(blockedAutoExec.executed, false);
+  assert.match(blockedAutoExec.reason, /Automated Follow-ups/);
+
+  // 4. Test-mode keys blocked in production unless live keys configured
+  process.env.NODE_ENV = "production";
+  await assert.rejects(
+    subscriptionService.createCheckoutOrder("org-a", "admin-a", "PRO", async () => {
+      throw new Error("Should not call Razorpay in prod test-mode block");
+    }),
+    (err) => err instanceof AppError && err.statusCode === 403 && err.code === "TEST_MODE_BLOCKED_IN_PRODUCTION"
+  );
+  process.env.NODE_ENV = "test";
+
+  // 5. Server-controlled Razorpay order creation & HMAC signature verification
+  let createdRazorpayPayload = null;
+  const order = await subscriptionService.createCheckoutOrder(
+    "org-a",
+    "admin-a",
+    "PRO",
+    async (_url, init) => {
+      createdRazorpayPayload = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: "order_rzp_unit_001",
+          amount: createdRazorpayPayload.amount,
+          currency: "INR",
+        }),
+      };
+    }
+  );
+  assert.equal(createdRazorpayPayload.amount, 149900); // ₹1,499 server-controlled
+  assert.equal(order.mode, SubscriptionPaymentMode.TEST);
+
+  // Bad signature rejected
+  const badVerify = await invokeApp({
+    method: "POST",
+    url: "/api/subscriptions/checkout/verify",
+    headers: { authorization: `Bearer ${adminToken}` },
+    body: {
+      orderId: "order_rzp_unit_001",
+      paymentId: "pay_rzp_unit_001",
+      signature: "deadbeef00",
+    },
+  });
+  assert.equal(badVerify.status, 400);
+  assert.equal(badVerify.body.code, "INVALID_PAYMENT_SIGNATURE");
+
+  // Valid HMAC signature requires Razorpay payment status=captured, matching order_id, amount, currency
+  const validPaySig = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+    .update("order_rzp_unit_001|pay_rzp_unit_001")
+    .digest("hex");
+
+  const origFetchForRzp = globalThis.fetch;
+  let gatewayPaymentState = {
+    id: "pay_rzp_unit_001",
+    order_id: "order_rzp_unit_001",
+    status: "authorized",
+    amount: 149900,
+    currency: "INR",
+  };
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("api.razorpay.com/v1/payments/")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => gatewayPaymentState,
+      };
+    }
+    return origFetchForRzp(url, init);
+  };
+
+  try {
+    // Authorized (uncaptured) payment must not activate
+    const notCapturedRes = await invokeApp({
+      method: "POST",
+      url: "/api/subscriptions/checkout/verify",
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        orderId: "order_rzp_unit_001",
+        paymentId: "pay_rzp_unit_001",
+        signature: validPaySig,
+      },
+    });
+    assert.equal(notCapturedRes.status, 400);
+    assert.equal(notCapturedRes.body.code, "PAYMENT_NOT_CAPTURED");
+    assert.equal(orgA.plan, Plan.FREE);
+
+    // Wrong amount or currency must not activate
+    gatewayPaymentState = {
+      id: "pay_rzp_unit_001",
+      order_id: "order_rzp_unit_001",
+      status: "captured",
+      amount: 100,
+      currency: "INR",
+    };
+    const wrongAmtRes = await invokeApp({
+      method: "POST",
+      url: "/api/subscriptions/checkout/verify",
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        orderId: "order_rzp_unit_001",
+        paymentId: "pay_rzp_unit_001",
+        signature: validPaySig,
+      },
+    });
+    assert.equal(wrongAmtRes.status, 400);
+    assert.equal(wrongAmtRes.body.code, "PAYMENT_AMOUNT_MISMATCH");
+
+    // Captured payment with matching order, amount, and INR currency activates PRO
+    gatewayPaymentState = {
+      id: "pay_rzp_unit_001",
+      order_id: "order_rzp_unit_001",
+      status: "captured",
+      amount: 149900,
+      currency: "INR",
+    };
+    const okVerify = await invokeApp({
+      method: "POST",
+      url: "/api/subscriptions/checkout/verify",
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        orderId: "order_rzp_unit_001",
+        paymentId: "pay_rzp_unit_001",
+        signature: validPaySig,
+      },
+    });
+    assert.equal(okVerify.status, 200);
+    assert.equal(okVerify.body.data.effectivePlan, Plan.PRO);
+    assert.equal(okVerify.body.data.subscriptionStatus, SubscriptionStatus.ACTIVE);
+  } finally {
+    globalThis.fetch = origFetchForRzp;
+  }
+
+  // 6. Webhook validates signature, captured/amount/currency match & enforces idempotency
+  const whOrder = await subscriptionService.createCheckoutOrder(
+    "org-a",
+    "admin-a",
+    "ENTERPRISE",
+    async (_url, init) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: "order_rzp_unit_002",
+        amount: JSON.parse(init.body).amount,
+        currency: "INR",
+      }),
+    })
+  );
+  assert.equal(whOrder.amountInPaise, 499900);
+
+  const whPayload = JSON.stringify({
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "pay_rzp_unit_002",
+          order_id: "order_rzp_unit_002",
+          status: "captured",
+          amount: 499900,
+          currency: "INR",
+        },
+      },
+    },
+  });
+  const whSig = createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+    .update(whPayload)
+    .digest("hex");
+
+  const badWhRes = await invokeApp({
+    method: "POST",
+    url: "/api/subscriptions/webhooks/razorpay",
+    headers: { "x-razorpay-signature": "wrong-sig", "x-razorpay-event-id": "evt_1" },
+    body: JSON.parse(whPayload),
+    rawBody: whPayload,
+  });
+  assert.equal(badWhRes.status, 401);
+
+  const whRes1 = await invokeApp({
+    method: "POST",
+    url: "/api/subscriptions/webhooks/razorpay",
+    headers: { "x-razorpay-signature": whSig, "x-razorpay-event-id": "evt_1" },
+    body: JSON.parse(whPayload),
+    rawBody: whPayload,
+  });
+  assert.equal(whRes1.status, 200);
+  assert.equal(whRes1.body.data.processed, true);
+  assert.equal(orgA.plan, Plan.ENTERPRISE);
+
+  // Replay with same event ID is safely ignored
+  const whRes2 = await invokeApp({
+    method: "POST",
+    url: "/api/subscriptions/webhooks/razorpay",
+    headers: { "x-razorpay-signature": whSig, "x-razorpay-event-id": "evt_1" },
+    body: JSON.parse(whPayload),
+    rawBody: whPayload,
+  });
+  assert.equal(whRes2.status, 200);
+  assert.equal(whRes2.body.data.duplicate, true);
+
+  // 7. Super Admin can assign complimentary access + custom limits with audit trail
+  const saUpdate = await invokeApp({
+    method: "PATCH",
+    url: "/api/organizations/org-a/subscription",
+    headers: { authorization: `Bearer ${superToken}` },
+    body: {
+      plan: "PRO",
+      isComplimentary: true,
+      complimentaryExpiresAt: new Date(Date.now() + 86400 * 30 * 1000).toISOString(),
+      customMaxLeads: 5000,
+      reason: "Partner university grant",
+    },
+  });
+  assert.equal(saUpdate.status, 200);
+  assert.equal(saUpdate.body.data.subscriptionStatus, SubscriptionStatus.COMPLIMENTARY);
+  assert.equal(saUpdate.body.data.maxLeads, 5000);
+  assert.ok(auditLogs.some((a) => a.action === "COMPLIMENTARY_GRANTED"));
+
+  // 8. Admin can immediately downgrade back to FREE preserving existing data
+  const cancelRes = await invokeApp({
+    method: "POST",
+    url: "/api/subscriptions/cancel",
+    headers: { authorization: `Bearer ${adminToken}` },
+    body: { immediate: true },
+  });
+  assert.equal(cancelRes.status, 200);
+  assert.equal(cancelRes.body.data.effectivePlan, Plan.FREE);
+  assert.equal(cancelRes.body.data.subscriptionStatus, SubscriptionStatus.CANCELLED);
+
+  // 9. Missing Razorpay credentials disable online checkout cleanly without crashing startup
+  delete process.env.RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+  delete process.env.RAZORPAY_WEBHOOK_SECRET;
+
+  const unconfiguredPlans = await invokeApp({
+    method: "GET",
+    url: "/api/subscriptions/plans",
+  });
+  assert.equal(unconfiguredPlans.status, 200);
+  assert.equal(unconfiguredPlans.body.data.billingConfigured, false);
+
+  const disabledOrder = await invokeApp({
+    method: "POST",
+    url: "/api/subscriptions/checkout/order",
+    headers: { authorization: `Bearer ${adminToken}` },
+    body: { plan: "PRO" },
+  });
+  assert.equal(disabledOrder.status, 503);
+  assert.equal(disabledOrder.body.code, "PAYMENT_GATEWAY_NOT_CONFIGURED");
+  assert.match(disabledOrder.body.message, /Online subscription payments are currently unavailable/i);
+
+  // Super Admin manual plan assignment still works with Razorpay unconfigured
+  const saManualAssign = await invokeApp({
+    method: "PATCH",
+    url: "/api/organizations/org-a/subscription",
+    headers: { authorization: `Bearer ${superToken}` },
+    body: { plan: "PRO", reason: "Offline onboarding" },
+  });
+  assert.equal(saManualAssign.status, 200);
+  assert.equal(saManualAssign.body.data.effectivePlan, Plan.PRO);
 });

@@ -8,6 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/store/auth.store";
+import {
+  hasSubscriptionFeature,
+  useCurrentSubscription,
+} from "@/features/subscription/hooks/useSubscription";
+import SubscriptionUpgradeBanner from "@/features/subscription/components/SubscriptionUpgradeBanner";
 import { getDocuments, resolveApiOrigin } from "../api/getDocuments";
 import DeleteDocumentDialog from "../components/DeleteDocumentDialog";
 
@@ -22,7 +27,10 @@ export default function DocumentsPage() {
   const [page, setPage] = useState(1);
 
   const user = useAuthStore((state) => state.user);
-  const canDelete = user?.role === "ADMIN" || user?.role === "COUNSELOR";
+  const { data: subscription } = useCurrentSubscription();
+  const documentsEnabled = hasSubscriptionFeature(subscription, "DOCUMENTS");
+  const canDelete =
+    (user?.role === "ADMIN" || user?.role === "COUNSELOR") && documentsEnabled;
   const apiOrigin = resolveApiOrigin();
 
   const { data, isLoading, isError } = useQuery({
@@ -42,6 +50,13 @@ export default function DocumentsPage() {
         title="Documents"
         description="Browse and download lead documents across your accessible workspace."
       />
+
+      {!documentsEnabled && (
+        <SubscriptionUpgradeBanner
+          title="Document Uploads & Management Locked"
+          description="Your organization is on the FREE plan. Existing documents remain downloadable, while new uploads and deletions require PRO or ENTERPRISE."
+        />
+      )}
 
       <div className="relative max-w-md">
         <Search

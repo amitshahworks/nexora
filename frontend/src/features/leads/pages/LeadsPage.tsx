@@ -9,6 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuthStore } from "@/store/auth.store";
 import { getApiErrorMessage } from "@/utils/apiError";
+import {
+  hasSubscriptionFeature,
+  useCurrentSubscription,
+} from "@/features/subscription/hooks/useSubscription";
+import SubscriptionUpgradeBanner from "@/features/subscription/components/SubscriptionUpgradeBanner";
 import { exportLeadsCsv, getLeadPipeline } from "../api/importExportLeads";
 import AddLeadDialog from "../components/AddLeadDialog";
 import ImportLeadsDialog from "../components/ImportLeadsDialog";
@@ -28,6 +33,12 @@ export default function LeadsPage() {
   const user = useAuthStore((state) => state.user);
   const isAdmin = user?.role === "ADMIN";
   const canCreateLead = user?.role === "ADMIN" || user?.role === "COUNSELOR";
+  const { data: subscription } = useCurrentSubscription();
+  const csvEnabled = hasSubscriptionFeature(subscription, "CSV_IMPORT_EXPORT");
+  const atLeadLimit =
+    subscription?.maxLeads !== null &&
+    subscription !== undefined &&
+    subscription.usage.leadsCount >= subscription.maxLeads;
 
   function handleSearchChange(value: string) {
     setSearchParams(
@@ -98,6 +109,22 @@ export default function LeadsPage() {
           {canCreateLead && <AddLeadDialog />}
         </div>
       </div>
+
+      {atLeadLimit && subscription && (
+        <SubscriptionUpgradeBanner
+          compact
+          title="Lead Quota Reached"
+          description={`You have ${subscription.usage.leadsCount} leads on the ${subscription.effectivePlan} plan (limit: ${subscription.maxLeads}). Existing leads remain accessible; upgrade to add new leads.`}
+        />
+      )}
+
+      {!atLeadLimit && !csvEnabled && isAdmin && (
+        <SubscriptionUpgradeBanner
+          compact
+          title="CSV Import & Export Requires PRO"
+          description="Upgrade to PRO or ENTERPRISE to bulk-import and export CSV lead lists."
+        />
+      )}
 
       {pipeline.length > 0 && (
         <div className="flex flex-wrap gap-2">

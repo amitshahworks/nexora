@@ -27,6 +27,10 @@ import {
 } from "../../middlewares/csv-upload.middleware";
 import { csvImportRateLimiter } from "../../middlewares/rate-limit.middleware";
 import { validate } from "../../middlewares/validate.middleware";
+import {
+  requireCsvExportAllowed,
+  requireSubscriptionFeature,
+} from "../subscription/subscription.middleware";
 
 import {
   assignLeadSchema,
@@ -89,6 +93,7 @@ router.post(
   "/import",
   authMiddleware,
   authorize(...LEAD_ADMIN_ROLES),
+  requireSubscriptionFeature("CSV_IMPORT_EXPORT"),
   csvImportRateLimiter,
   csvUpload,
   validateCsvUploadContent,
@@ -99,6 +104,7 @@ router.get(
   "/export",
   authMiddleware,
   authorize(...LEAD_ADMIN_ROLES),
+  requireCsvExportAllowed,
   leadController.exportLeads
 );
 
@@ -203,6 +209,7 @@ router.post(
   "/:id/payments",
   authMiddleware,
   authorize(...LEAD_WRITE_ROLES),
+  requireSubscriptionFeature("ADMISSION_PAYMENTS"),
   validate(createPaymentSchema),
   paymentController.createLeadPayment
 );
@@ -211,6 +218,7 @@ router.patch(
   "/:id/payments/:paymentId",
   authMiddleware,
   authorize(...LEAD_WRITE_ROLES),
+  requireSubscriptionFeature("ADMISSION_PAYMENTS"),
   validate(updatePaymentSchema),
   paymentController.updateLeadPayment
 );

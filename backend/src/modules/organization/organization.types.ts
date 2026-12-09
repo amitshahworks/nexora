@@ -1,4 +1,5 @@
-import { Plan } from "@prisma/client";
+import { Plan, SubscriptionStatus } from "@prisma/client";
+import { SubscriptionFeature } from "../subscription/subscription.constants";
 
 export interface CreateOrganizationInput {
   organizationName: string;
@@ -6,11 +7,25 @@ export interface CreateOrganizationInput {
   adminEmail: string;
   adminPassword: string;
   plan?: Plan;
+  isComplimentary?: boolean;
+  complimentaryExpiresAt?: string | null;
+  customMaxLeads?: number | null;
+  customMaxUsers?: number | null;
+  customFeatures?: SubscriptionFeature[] | null;
+  reason?: string;
 }
 
 export interface UpdateOrganizationInput {
   name?: string;
   plan?: Plan;
+  subscriptionStatus?: SubscriptionStatus;
+  isComplimentary?: boolean;
+  complimentaryExpiresAt?: string | null;
+  currentPeriodEnd?: string | null;
+  customMaxLeads?: number | null;
+  customMaxUsers?: number | null;
+  customFeatures?: SubscriptionFeature[] | null;
+  reason?: string;
 }
 
 export interface UpdateOrganizationStatusInput {

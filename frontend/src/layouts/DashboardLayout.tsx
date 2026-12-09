@@ -3,8 +3,20 @@ import {
 } from "react";
 
 import {
+  AlertTriangle,
+} from "lucide-react";
+
+import {
+  Link,
   Outlet,
 } from "react-router-dom";
+
+import {
+  useCurrentSubscription,
+} from "@/features/subscription/hooks/useSubscription";
+import {
+  useAuthStore,
+} from "@/store/auth.store";
 
 import {
   Sheet,
@@ -22,6 +34,10 @@ export default function DashboardLayout() {
     mobileSidebarOpen,
     setMobileSidebarOpen,
   ] = useState(false);
+
+  const role = useAuthStore((state) => state.user?.role);
+  const { data: subscription } = useCurrentSubscription();
+  const topAlert = subscription?.notifications?.[0];
 
   return (
     <div className="h-screen overflow-hidden bg-background">
@@ -68,6 +84,35 @@ export default function DashboardLayout() {
             </div>
 
             <div className="page-shell px-4 py-5 sm:px-5 sm:py-6 lg:px-7 lg:py-7 xl:px-8">
+              {topAlert && (
+                <div
+                  className={
+                    topAlert.severity === "error"
+                      ? "mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm"
+                      : "mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+                  }
+                >
+                  <div className="flex items-center gap-2.5">
+                    <AlertTriangle
+                      size={16}
+                      className={
+                        topAlert.severity === "error"
+                          ? "shrink-0 text-destructive"
+                          : "shrink-0 text-amber-600"
+                      }
+                    />
+                    <span>
+                      <strong>{topAlert.title}:</strong> {topAlert.message}
+                    </span>
+                  </div>
+                  <Link
+                    to={role === "ADMIN" ? "/billing" : "/pricing"}
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    {role === "ADMIN" ? "Manage Billing" : "View Plans"}
+                  </Link>
+                </div>
+              )}
               <Outlet />
             </div>
           </main>

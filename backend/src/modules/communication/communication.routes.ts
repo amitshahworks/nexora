@@ -4,6 +4,7 @@ import { Router } from "express";
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
+import { requireSubscriptionFeature } from "../subscription/subscription.middleware";
 
 import { CommunicationController } from "./communication.controller";
 import {
@@ -60,6 +61,7 @@ router.post(
   "/whatsapp/send",
   authMiddleware,
   authorize(...COMMUNICATION_ROLES),
+  requireSubscriptionFeature("WHATSAPP_INTEGRATION"),
   validate(sendWhatsAppMessageSchema),
   communicationController.sendWhatsAppMessage
 );
@@ -68,6 +70,7 @@ router.post(
   "/voice/initiate",
   authMiddleware,
   authorize(...COMMUNICATION_ROLES),
+  requireSubscriptionFeature("AI_ADMISSION_CALLING"),
   validate(initiateVoiceCallSchema),
   communicationController.initiateVoiceCall
 );

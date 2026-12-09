@@ -8,6 +8,12 @@ import RouteLoader from "@/components/common/RouteLoader";
 const DashboardLayout = lazy(() => import("@/layouts/DashboardLayout"));
 const LoginPage = lazy(() => import("@/features/auth/pages/LoginPage"));
 const RegisterPage = lazy(() => import("@/features/auth/pages/RegisterPage"));
+const ForgotPasswordPage = lazy(
+  () => import("@/features/auth/pages/ForgotPasswordPage")
+);
+const ResetPasswordPage = lazy(
+  () => import("@/features/auth/pages/ResetPasswordPage")
+);
 const DashboardPage = lazy(
   () => import("@/features/dashboard/pages/DashboardPage")
 );
@@ -37,6 +43,12 @@ const AutomationsPage = lazy(
 const SettingsPage = lazy(
   () => import("@/features/settings/pages/SettingsPage")
 );
+const PricingPage = lazy(
+  () => import("@/features/subscription/pages/PricingPage")
+);
+const BillingPage = lazy(
+  () => import("@/features/subscription/pages/BillingPage")
+);
 const NotFoundPage = lazy(
   () => import("@/components/common/NotFoundPage")
 );
@@ -44,6 +56,14 @@ const NotFoundPage = lazy(
 const TENANT_ROLES = ["ADMIN", "COUNSELOR", "VIEWER"];
 
 export const router = createBrowserRouter([
+  {
+    path: "/pricing",
+    element: (
+      <RouteLoader>
+        <PricingPage />
+      </RouteLoader>
+    ),
+  },
   {
     path: "/auth",
     children: [
@@ -64,6 +84,22 @@ export const router = createBrowserRouter([
         element: (
           <RouteLoader>
             <RegisterPage />
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "forgot-password",
+        element: (
+          <RouteLoader>
+            <ForgotPasswordPage />
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "reset-password",
+        element: (
+          <RouteLoader>
+            <ResetPasswordPage />
           </RouteLoader>
         ),
       },
@@ -182,6 +218,16 @@ export const router = createBrowserRouter([
         element: (
           <RouteLoader>
             <SettingsPage />
+          </RouteLoader>
+        ),
+      },
+      {
+        path: "billing",
+        element: (
+          <RouteLoader>
+            <ProtectedRoute roles={["ADMIN"]}>
+              <BillingPage />
+            </ProtectedRoute>
           </RouteLoader>
         ),
       },

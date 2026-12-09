@@ -14,6 +14,18 @@ export const authRateLimiter = rateLimit({
   },
 });
 
+export const otpRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 12,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: isTestEnv,
+  message: {
+    success: false,
+    message: "Too many verification code requests, please try again later.",
+  },
+});
+
 export const csvImportRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,

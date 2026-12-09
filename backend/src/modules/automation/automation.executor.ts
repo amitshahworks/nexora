@@ -14,6 +14,7 @@ import {
   getAutomationTemplateContext,
   resolveAutomationTemplate,
 } from "./automation.helper";
+import { subscriptionService } from "../subscription/subscription.service";
 
 interface RuleConditionConfig {
   leadStatus?: string;
@@ -27,6 +28,22 @@ export class AutomationExecutor {
   async execute(
     payload: AutomationEventPayload
   ): Promise<AutomationExecutionResult> {
+    try {
+      await subscriptionService.assertFeatureEnabled(
+        payload.organizationId,
+        "AUTOMATED_FOLLOWUPS"
+      );
+    } catch (error) {
+      return {
+        executed: false,
+        event: payload.event,
+        reason:
+          error instanceof Error
+            ? error.message
+            : "Automated follow-ups are not enabled for this subscription plan",
+      };
+    }
+
     const trigger = payload.event as unknown as AutomationTrigger;
 
     const rules = await prisma.automationRule.findMany({

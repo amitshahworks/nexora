@@ -40,6 +40,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AuthService } from "@/features/auth/services/auth.service";
+import GoogleSignInButton from "@/features/auth/components/GoogleSignInButton";
+import { strongPasswordSchema } from "@/features/auth/schemas/auth.schemas";
 import {
   createCommunicationProvider,
   deleteCommunicationProvider,
@@ -84,6 +86,11 @@ export default function SettingsPage() {
   const [twilioFrom, setTwilioFrom] = useState("");
   const [aiOpenAiKey, setAiOpenAiKey] = useState("");
   const [aiGeminiKey, setAiGeminiKey] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [googleReauthPending, setGoogleReauthPending] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -104,6 +111,9 @@ export default function SettingsPage() {
         name: string;
         email: string;
         role: string;
+        emailVerified?: boolean;
+        hasPassword?: boolean;
+        hasGoogleLinked?: boolean;
         organization?: {
           id: string;
           name: string;
@@ -218,6 +228,72 @@ export default function SettingsPage() {
       logout();
       queryClient.clear();
       navigate("/auth/login", { replace: true });
+    }
+  }
+
+  const changePasswordMutation = useMutation({
+    mutationFn: (payload: {
+      currentPassword?: string;
+      googleIdToken?: string;
+      newPassword: string;
+      confirmPassword: string;
+    }) => AuthService.changePassword(payload),
+    onSuccess: (res) => {
+      toast.success(res.message);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setPasswordError(null);
+      logout();
+      queryClient.clear();
+      navigate("/auth/login", { replace: true });
+    },
+    onError: (error) => {
+      const msg = getApiErrorMessage(error, "Unable to change password");
+      setPasswordError(msg);
+      toast.error(msg);
+    },
+  });
+
+  function validateNewPasswordInputs(): boolean {
+    const parsed = strongPasswordSchema.safeParse(newPassword);
+    if (!parsed.success) {
+      setPasswordError(parsed.error.issues[0]?.message ?? "Invalid password");
+      return false;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError("Passwords do not match");
+      return false;
+    }
+    setPasswordError(null);
+    return true;
+  }
+
+  function handleChangePasswordSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!validateNewPasswordInputs()) return;
+    if (!currentPassword) {
+      setPasswordError("Current password is required");
+      return;
+    }
+    changePasswordMutation.mutate({
+      currentPassword,
+      newPassword,
+      confirmPassword: confirmNewPassword,
+    });
+  }
+
+  async function handleGoogleReauthPasswordSet(googleIdToken: string) {
+    if (!validateNewPasswordInputs()) return;
+    setGoogleReauthPending(true);
+    try {
+      await changePasswordMutation.mutateAsync({
+        googleIdToken,
+        newPassword,
+        confirmPassword: confirmNewPassword,
+      });
+    } finally {
+      setGoogleReauthPending(false);
     }
   }
 
@@ -442,11 +518,98 @@ export default function SettingsPage() {
               Security
             </CardTitle>
             <CardDescription>
-              End the current authenticated session and revoke your refresh
-              token.
+              Update your account password or revoke active refresh sessions.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-6">
+            <form
+              onSubmit={handleChangePasswordSubmit}
+              className="space-y-4 rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5"
+            >
+              <div>
+                <p className="font-medium">
+                  {me?.hasPassword === false
+                    ? "Set Account Password"
+                    : "Change Password"}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {me?.hasPassword === false
+                    ? "Your account currently signs in with Google. Enter your new password and confirm with Google below."
+                    : "Changing your password revokes existing refresh sessions."}
+                </p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                {me?.hasPassword !== false && (
+                  <div>
+                    <label className="text-sm font-medium">
+                      Current Password
+                    </label>
+                    <Input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="mt-1.5"
+                      autoComplete="current-password"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-sm font-medium">New Password</label>
+                  <Input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Min 8 chars, mixed case, digit, symbol"
+                    className="mt-1.5"
+                    autoComplete="new-password"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium">
+                    Confirm New Password
+                  </label>
+                  <Input
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="mt-1.5"
+                    autoComplete="new-password"
+                  />
+                </div>
+              </div>
+
+              {passwordError && (
+                <p className="text-sm text-destructive">{passwordError}</p>
+              )}
+
+              {me?.hasPassword === false ? (
+                <div className="max-w-xs">
+                  <GoogleSignInButton
+                    mode="continue"
+                    disabled={
+                      changePasswordMutation.isPending || googleReauthPending
+                    }
+                    onCredential={handleGoogleReauthPasswordSet}
+                  />
+                </div>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={changePasswordMutation.isPending}
+                >
+                  {changePasswordMutation.isPending
+                    ? "Updating Password..."
+                    : "Update Password"}
+                </Button>
+              )}
+            </form>
+
             <div className="flex flex-col gap-4 rounded-2xl border border-destructive/15 bg-destructive/5 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-medium">Logout from NEXORA</p>

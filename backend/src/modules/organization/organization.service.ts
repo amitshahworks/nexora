@@ -87,6 +87,14 @@ export class OrganizationService {
         name: true,
         slug: true,
         plan: true,
+        creationSource: true,
+        subscriptionManagement: true,
+        subscriptionStatus: true,
+        currentPeriodEnd: true,
+        complimentaryExpiresAt: true,
+        customMaxLeads: true,
+        customMaxUsers: true,
+        customFeatures: true,
         isActive: true,
         createdAt: true,
         updatedAt: true,
@@ -127,6 +135,17 @@ export class OrganizationService {
         name: true,
         slug: true,
         plan: true,
+        creationSource: true,
+        subscriptionManagement: true,
+        subscriptionStatus: true,
+        currentPeriodStart: true,
+        currentPeriodEnd: true,
+        complimentaryExpiresAt: true,
+        cancelAtPeriodEnd: true,
+        cancelledAt: true,
+        customMaxLeads: true,
+        customMaxUsers: true,
+        customFeatures: true,
         isActive: true,
         createdAt: true,
         updatedAt: true,
@@ -170,13 +189,19 @@ export class OrganizationService {
    * Organization creation and admin creation are executed in one transaction so
    * the database never contains an organization without its owner account.
    */
-  async createOrganization(data: CreateOrganizationInput) {
+  async createOrganization(data: CreateOrganizationInput, createdById?: string) {
     const {
       organizationName,
       adminName,
       adminEmail,
       adminPassword,
       plan = Plan.FREE,
+      isComplimentary = false,
+      complimentaryExpiresAt,
+      customMaxLeads = null,
+      customMaxUsers = null,
+      customFeatures = null,
+      reason,
     } = data;
 
     const existingAdmin = await prisma.user.findUnique({
@@ -190,21 +215,31 @@ export class OrganizationService {
     }
 
     const existingOrganization = await prisma.organization.findFirst({
-        where: {
-            name: {
-            equals: organizationName,
-            mode: "insensitive",
-            },
+      where: {
+        name: {
+          equals: organizationName,
+          mode: "insensitive",
         },
-        });
+      },
+    });
 
-        if (existingOrganization) {
-        throw new AppError("Organization already exists", 400);
-        }
+    if (existingOrganization) {
+      throw new AppError("Organization already exists", 400);
+    }
 
     const slug = await this.generateUniqueOrganizationSlug(organizationName);
 
     const hashedPassword = await bcrypt.hash(adminPassword, BCRYPT_ROUNDS);
+    const subscriptionStatus =
+      isComplimentary && plan !== Plan.FREE
+        ? "COMPLIMENTARY"
+        : plan === Plan.FREE
+          ? "FREE"
+          : "ACTIVE";
+
+    const parsedComplimentaryExpiry = complimentaryExpiresAt
+      ? new Date(complimentaryExpiresAt)
+      : null;
 
     const result = await prisma.$transaction(async (tx) => {
       const organization = await tx.organization.create({
@@ -212,6 +247,17 @@ export class OrganizationService {
           name: organizationName,
           slug,
           plan,
+          creationSource: "SUPER_ADMIN",
+          subscriptionManagement: "SUPER_ADMIN_MANAGED",
+          subscriptionStatus,
+          complimentaryExpiresAt: parsedComplimentaryExpiry,
+          currentPeriodStart: plan === Plan.FREE ? null : new Date(),
+          customMaxLeads,
+          customMaxUsers,
+          customFeatures:
+            customFeatures === null
+              ? Prisma.DbNull
+              : (customFeatures as Prisma.InputJsonValue),
           isActive: true,
         },
       });
@@ -235,6 +281,24 @@ export class OrganizationService {
         },
       });
 
+      await tx.subscriptionAuditLog.create({
+        data: {
+          organizationId: organization.id,
+          changedById: createdById || null,
+          action:
+            subscriptionStatus === "COMPLIMENTARY"
+              ? "COMPLIMENTARY_GRANTED"
+              : "PLAN_ASSIGNED",
+          previousPlan: null,
+          newPlan: plan,
+          previousStatus: null,
+          newStatus: subscriptionStatus,
+          reason:
+            reason?.trim() ||
+            "Initial organization plan assigned by Super Admin.",
+        },
+      });
+
       return {
         organization,
         admin,
@@ -246,14 +310,11 @@ export class OrganizationService {
 
   /**
    * Updates organization profile fields controlled by the platform.
-   *
-   * Slug changes are intentionally not exposed here to avoid breaking existing
-   * URLs, references, or future integrations that depend on the organization
-   * slug as a stable identifier.
    */
   async updateOrganization(
     organizationId: string,
-    data: UpdateOrganizationInput
+    data: UpdateOrganizationInput,
+    changedById?: string
   ) {
     const organization = await prisma.organization.findUnique({
       where: {
@@ -265,25 +326,119 @@ export class OrganizationService {
       throw new AppError("Organization not found", 404);
     }
 
-    const updatedOrganization = await prisma.organization.update({
-      where: {
-        id: organizationId,
-      },
+    const hasSubscriptionMutation =
+      data.plan !== undefined ||
+      data.subscriptionStatus !== undefined ||
+      data.isComplimentary !== undefined ||
+      data.complimentaryExpiresAt !== undefined ||
+      data.currentPeriodEnd !== undefined ||
+      data.customMaxLeads !== undefined ||
+      data.customMaxUsers !== undefined ||
+      data.customFeatures !== undefined;
 
-      data: {
-        name: data.name,
-        plan: data.plan,
-      },
+    const nextPlan = data.plan ?? organization.plan;
+    const isComplimentary = data.isComplimentary;
+    const nextStatus =
+      data.subscriptionStatus ??
+      (isComplimentary === true && nextPlan !== Plan.FREE
+        ? "COMPLIMENTARY"
+        : isComplimentary === false && nextPlan !== Plan.FREE
+          ? "ACTIVE"
+          : data.plan !== undefined
+            ? nextPlan === Plan.FREE
+              ? "FREE"
+              : organization.subscriptionStatus === "COMPLIMENTARY"
+                ? "COMPLIMENTARY"
+                : "ACTIVE"
+            : organization.subscriptionStatus);
 
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        plan: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+    const updatedOrganization = await prisma.$transaction(async (tx) => {
+      const updated = await tx.organization.update({
+        where: {
+          id: organizationId,
+        },
+
+        data: {
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(hasSubscriptionMutation
+            ? {
+                plan: nextPlan,
+                subscriptionManagement: "SUPER_ADMIN_MANAGED",
+                subscriptionStatus: nextStatus,
+                ...(data.complimentaryExpiresAt !== undefined
+                  ? {
+                      complimentaryExpiresAt: data.complimentaryExpiresAt
+                        ? new Date(data.complimentaryExpiresAt)
+                        : null,
+                    }
+                  : {}),
+                ...(data.currentPeriodEnd !== undefined
+                  ? {
+                      currentPeriodEnd: data.currentPeriodEnd
+                        ? new Date(data.currentPeriodEnd)
+                        : null,
+                    }
+                  : {}),
+                ...(data.customMaxLeads !== undefined
+                  ? { customMaxLeads: data.customMaxLeads }
+                  : {}),
+                ...(data.customMaxUsers !== undefined
+                  ? { customMaxUsers: data.customMaxUsers }
+                  : {}),
+                ...(data.customFeatures !== undefined
+                  ? {
+                      customFeatures:
+                        data.customFeatures === null
+                          ? Prisma.DbNull
+                          : (data.customFeatures as Prisma.InputJsonValue),
+                    }
+                  : {}),
+              }
+            : {}),
+        },
+
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          plan: true,
+          creationSource: true,
+          subscriptionManagement: true,
+          subscriptionStatus: true,
+          currentPeriodEnd: true,
+          complimentaryExpiresAt: true,
+          customMaxLeads: true,
+          customMaxUsers: true,
+          customFeatures: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      if (hasSubscriptionMutation) {
+        await tx.subscriptionAuditLog.create({
+          data: {
+            organizationId,
+            changedById: changedById || null,
+            action:
+              nextStatus === "COMPLIMENTARY"
+                ? "COMPLIMENTARY_GRANTED"
+                : data.plan !== undefined && data.plan !== organization.plan
+                  ? "PLAN_ASSIGNED"
+                  : "LIMITS_UPDATED",
+            previousPlan: organization.plan,
+            newPlan: nextPlan,
+            previousStatus: organization.subscriptionStatus,
+            newStatus: nextStatus,
+            reason:
+              data.reason?.trim() ||
+              "Organization plan or limits updated by Super Admin.",
+          },
+        });
+      }
+
+      return updated;
     });
 
     return updatedOrganization;
@@ -291,14 +446,11 @@ export class OrganizationService {
 
   /**
    * Activates or suspends an organization.
-   *
-   * Suspending an organization disables access at the organization level. Login
-   * enforcement should also check this flag so users from suspended customers
-   * cannot continue using the CRM.
    */
   async updateOrganizationStatus(
     organizationId: string,
-    data: UpdateOrganizationStatusInput
+    data: UpdateOrganizationStatusInput,
+    changedById?: string
   ) {
     const organization = await prisma.organization.findUnique({
       where: {
@@ -310,24 +462,50 @@ export class OrganizationService {
       throw new AppError("Organization not found", 404);
     }
 
-    const updatedOrganization = await prisma.organization.update({
-      where: {
-        id: organizationId,
-      },
+    const updatedOrganization = await prisma.$transaction(async (tx) => {
+      const updated = await tx.organization.update({
+        where: {
+          id: organizationId,
+        },
 
-      data: {
-        isActive: data.isActive,
-      },
+        data: {
+          isActive: data.isActive,
+        },
 
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        plan: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          plan: true,
+          subscriptionStatus: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      if (
+        "subscriptionAuditLog" in tx &&
+        tx.subscriptionAuditLog &&
+        typeof tx.subscriptionAuditLog.create === "function"
+      ) {
+        await tx.subscriptionAuditLog.create({
+          data: {
+            organizationId,
+            changedById: changedById || null,
+            action: data.isActive ? "STATUS_RESTORED" : "STATUS_SUSPENDED",
+            previousPlan: organization.plan,
+            newPlan: organization.plan,
+            previousStatus: organization.subscriptionStatus,
+            newStatus: organization.subscriptionStatus,
+            reason: data.isActive
+              ? "Organization access restored by Super Admin."
+              : "Organization access suspended by Super Admin.",
+          },
+        });
+      }
+
+      return updated;
     });
 
     return updatedOrganization;

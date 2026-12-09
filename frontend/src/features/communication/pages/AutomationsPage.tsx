@@ -26,6 +26,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/services/api";
 import { useAuthStore } from "@/store/auth.store";
 import { getApiErrorMessage } from "@/utils/apiError";
+import {
+  hasSubscriptionFeature,
+  useCurrentSubscription,
+} from "@/features/subscription/hooks/useSubscription";
+import SubscriptionUpgradeBanner from "@/features/subscription/components/SubscriptionUpgradeBanner";
 import { useMessageTemplates } from "../hooks/useMessageTemplates";
 
 const TRIGGERS = [
@@ -75,6 +80,11 @@ interface AutomationExecution {
 
 export default function AutomationsPage() {
   const user = useAuthStore((state) => state.user);
+  const { data: subscription } = useCurrentSubscription();
+  const automationsEnabled = hasSubscriptionFeature(
+    subscription,
+    "AUTOMATED_FOLLOWUPS"
+  );
   const isAdmin = user?.role === "ADMIN";
   const queryClient = useQueryClient();
 
@@ -214,19 +224,30 @@ export default function AutomationsPage() {
             <Button
               type="button"
               variant="outline"
-              disabled={defaultsMutation.isPending}
+              disabled={defaultsMutation.isPending || !automationsEnabled}
               onClick={() => defaultsMutation.mutate()}
             >
               <Sparkles size={16} className="mr-2" />
               Initialize Defaults
             </Button>
-            <Button type="button" onClick={openCreate}>
+            <Button
+              type="button"
+              disabled={!automationsEnabled}
+              onClick={openCreate}
+            >
               <Plus size={16} className="mr-2" />
               New Rule
             </Button>
           </div>
         )}
       </div>
+
+      {!automationsEnabled && (
+        <SubscriptionUpgradeBanner
+          title="Automated Follow-ups Locked"
+          description="Automation rules and background WhatsApp triggers require a PRO or ENTERPRISE plan."
+        />
+      )}
 
       <div className="flex gap-2">
         <Button

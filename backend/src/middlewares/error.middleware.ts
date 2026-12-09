@@ -15,6 +15,7 @@ export const errorMiddleware = (
     ).json({
       success: false,
       message: error.message,
+      ...(error.code ? { code: error.code } : {}),
     });
   }
 

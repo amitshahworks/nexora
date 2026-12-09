@@ -37,9 +37,15 @@ let refreshPromise: Promise<string> | null = null;
 
 function isAuthEndpoint(url?: string): boolean {
   if (!url) return false;
+  if (url.includes("/auth/change-password")) {
+    return false;
+  }
   return (
     url.includes("/auth/login") ||
     url.includes("/auth/register") ||
+    url.includes("/auth/google") ||
+    url.includes("/auth/forgot-password") ||
+    url.includes("/auth/reset-password") ||
     url.includes("/auth/refresh")
   );
 }

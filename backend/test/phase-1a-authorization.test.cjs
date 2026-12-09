@@ -95,7 +95,27 @@ function stubTransaction(t, { failOn } = {}) {
     };
 
     const tx = {
+      organization: {
+        findUnique: async () => ({
+          id: "org-a",
+          name: "Org A",
+          isActive: true,
+          plan: "PRO",
+          creationSource: "LEGACY",
+          subscriptionManagement: "LEGACY_MANAGED",
+          subscriptionStatus: "ACTIVE",
+          currentPeriodStart: null,
+          currentPeriodEnd: null,
+          complimentaryExpiresAt: null,
+          cancelAtPeriodEnd: false,
+          cancelledAt: null,
+          customMaxLeads: null,
+          customMaxUsers: null,
+          customFeatures: null,
+        }),
+      },
       lead: {
+        count: async () => 0,
         create: async (args) => write(
           "lead.create",
           sampleLead({ ...args.data, id: `lead-${state.attempts}` })

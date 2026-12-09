@@ -77,4 +77,14 @@ router.patch(
   organizationController.updateOrganizationStatus
 );
 
+router.get(
+  "/:id/subscription",
+  organizationController.getOrganizationSubscription
+);
+
+router.patch(
+  "/:id/subscription",
+  organizationController.updateOrganizationSubscription
+);
+
 export default router;

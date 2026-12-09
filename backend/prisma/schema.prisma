@@ -142,11 +142,62 @@ enum PaymentMethod {
   ONLINE
 }
 
+enum EmailOtpPurpose {
+  REGISTRATION
+  PASSWORD_RESET
+}
+
+enum OrganizationCreationSource {
+  LEGACY
+  SUPER_ADMIN
+  SELF_SERVE_OTP
+  SELF_SERVE_GOOGLE
+}
+
+enum SubscriptionManagementType {
+  LEGACY_MANAGED
+  SUPER_ADMIN_MANAGED
+  SELF_SERVE
+}
+
+enum SubscriptionStatus {
+  FREE
+  PENDING_PAYMENT
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  COMPLIMENTARY
+}
+
+enum SubscriptionPaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum SubscriptionPaymentMode {
+  TEST
+  LIVE
+}
+
 model Organization {
   id   String @id @default(uuid())
   name String
   slug String @unique
   plan Plan   @default(FREE)
+
+  creationSource         OrganizationCreationSource @default(LEGACY)
+  subscriptionManagement SubscriptionManagementType @default(LEGACY_MANAGED)
+  subscriptionStatus     SubscriptionStatus         @default(FREE)
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  complimentaryExpiresAt DateTime?
+  cancelAtPeriodEnd      Boolean                    @default(false)
+  cancelledAt            DateTime?
+  customMaxLeads         Int?
+  customMaxUsers         Int?
+  customFeatures         Json?
 
   isActive Boolean @default(true)
 
@@ -170,9 +221,11 @@ model Organization {
 
   messageTemplates MessageTemplate[]
 
-  automationRules      AutomationRule[]
-  automationExecutions AutomationExecution[]
-  admissionPayments    AdmissionPayment[]
+  automationRules       AutomationRule[]
+  automationExecutions  AutomationExecution[]
+  admissionPayments     AdmissionPayment[]
+  subscriptionPayments  SubscriptionPayment[]
+  subscriptionAuditLogs SubscriptionAuditLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -187,7 +240,15 @@ model User {
 
   email String @unique
 
-  password String
+  password String?
+
+  googleId String? @unique
+
+  emailVerified Boolean @default(false)
+
+  emailVerifiedAt DateTime?
+
+  requiresEmailVerification Boolean @default(false)
 
   role Role
 
@@ -216,6 +277,11 @@ model User {
   createdAutomationRules AutomationRule[]
 
   recordedPayments AdmissionPayment[]
+
+  passwordResetSessions PasswordResetSession[]
+
+  initiatedSubscriptionPayments SubscriptionPayment[]
+  subscriptionAuditLogs         SubscriptionAuditLog[]
 
   organization Organization? @relation(fields: [organizationId], references: [id])
 }
@@ -611,4 +677,105 @@ model AdmissionPayment {
   @@index([organizationId])
   @@index([organizationId, leadId, createdAt])
   @@index([organizationId, status])
+}
+
+model EmailOtp {
+  id          String          @id @default(uuid())
+  email       String
+  purpose     EmailOtpPurpose
+  otpHash     String
+  payload     Json?
+  attempts    Int             @default(0)
+  maxAttempts Int             @default(5)
+  lastSentAt  DateTime        @default(now())
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([email, purpose, consumedAt])
+  @@index([expiresAt])
+}
+
+model PasswordResetSession {
+  id         String    @id @default(uuid())
+  userId     String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consumedAt])
+  @@index([expiresAt])
+}
+
+model SubscriptionPayment {
+  id String @id @default(uuid())
+
+  organizationId String
+  initiatedById  String?
+
+  plan                Plan
+  amount              Decimal                   @db.Decimal(12, 2)
+  currency            String                    @default("INR")
+  billingPeriodMonths Int                       @default(1)
+  status              SubscriptionPaymentStatus @default(CREATED)
+  mode                SubscriptionPaymentMode   @default(TEST)
+  gateway             String                    @default("RAZORPAY")
+  gatewayOrderId      String                    @unique
+  gatewayPaymentId    String?                   @unique
+  gatewaySignature    String?
+  receiptNumber       String                    @unique
+  failureReason       String?
+  periodStart         DateTime?
+  periodEnd           DateTime?
+  paidAt              DateTime?
+  metadata            Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  initiatedBy  User?        @relation(fields: [initiatedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status])
+}
+
+model SubscriptionAuditLog {
+  id String @id @default(uuid())
+
+  organizationId String
+  changedById    String?
+
+  action         String
+  previousPlan   Plan?
+  newPlan        Plan?
+  previousStatus SubscriptionStatus?
+  newStatus      SubscriptionStatus?
+  reason         String?
+  metadata       Json?
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  changedBy    User?        @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+}
+
+model SubscriptionWebhookEvent {
+  id               String   @id @default(uuid())
+  gateway          String   @default("RAZORPAY")
+  eventId          String   @unique
+  eventType        String
+  gatewayOrderId   String?
+  gatewayPaymentId String?
+  signature        String?
+  payload          Json
+  processedAt      DateTime @default(now())
+
+  @@index([gatewayOrderId])
 }

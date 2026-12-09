@@ -6,8 +6,9 @@
  * from malformed or invalid input.
  */
 
-import { Plan } from "@prisma/client";
+import { Plan, SubscriptionStatus } from "@prisma/client";
 import { z } from "zod";
+import { SUBSCRIPTION_FEATURES } from "../subscription/subscription.constants";
 
 /**
  * Validates requests for creating a new organization and its first
@@ -41,6 +42,12 @@ export const createOrganizationSchema = z.object({
     ),
 
   plan: z.nativeEnum(Plan).optional(),
+  isComplimentary: z.boolean().optional(),
+  complimentaryExpiresAt: z.string().datetime().nullable().optional(),
+  customMaxLeads: z.number().int().min(1).max(10000000).nullable().optional(),
+  customMaxUsers: z.number().int().min(1).max(100000).nullable().optional(),
+  customFeatures: z.array(z.enum(SUBSCRIPTION_FEATURES)).nullable().optional(),
+  reason: z.string().trim().max(300).optional(),
 });
 
 /**
@@ -58,9 +65,26 @@ export const updateOrganizationSchema = z
       .optional(),
 
     plan: z.nativeEnum(Plan).optional(),
+    subscriptionStatus: z.nativeEnum(SubscriptionStatus).optional(),
+    isComplimentary: z.boolean().optional(),
+    complimentaryExpiresAt: z.string().datetime().nullable().optional(),
+    currentPeriodEnd: z.string().datetime().nullable().optional(),
+    customMaxLeads: z.number().int().min(1).max(10000000).nullable().optional(),
+    customMaxUsers: z.number().int().min(1).max(100000).nullable().optional(),
+    customFeatures: z.array(z.enum(SUBSCRIPTION_FEATURES)).nullable().optional(),
+    reason: z.string().trim().max(300).optional(),
   })
   .refine(
-    (data) => data.name !== undefined || data.plan !== undefined,
+    (data) =>
+      data.name !== undefined ||
+      data.plan !== undefined ||
+      data.subscriptionStatus !== undefined ||
+      data.isComplimentary !== undefined ||
+      data.complimentaryExpiresAt !== undefined ||
+      data.currentPeriodEnd !== undefined ||
+      data.customMaxLeads !== undefined ||
+      data.customMaxUsers !== undefined ||
+      data.customFeatures !== undefined,
     {
       message: "At least one field is required.",
     }

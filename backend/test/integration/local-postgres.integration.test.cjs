@@ -202,6 +202,13 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
       await prisma.leadNote.deleteMany({
         where: { organizationId: { in: createdOrgIds } },
       });
+      await prisma.subscriptionAuditLog.deleteMany({
+        where: { organizationId: { in: createdOrgIds } },
+      });
+      await prisma.subscriptionPayment.deleteMany({
+        where: { organizationId: { in: createdOrgIds } },
+      });
+      await prisma.subscriptionWebhookEvent.deleteMany({});
       await prisma.admissionPayment.deleteMany({
         where: { organizationId: { in: createdOrgIds } },
       });
@@ -481,16 +488,52 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
   );
 
   await t.test(
-    "Express HTTP workflows verify registration, all 4 roles, AI calling, automations, and plan display against PostgreSQL",
+    "Express HTTP workflows verify OTP registration, all 4 roles, AI calling, automations, and plan display against PostgreSQL",
     async () => {
+      const regEmail = `e2e-admin-${runSuffix}@nexora.local`;
+      const prevBrevoKey = process.env.BREVO_API_KEY;
+      const prevFromAddr = process.env.EMAIL_FROM_ADDRESS;
+      const prevFetch = globalThis.fetch;
+      let capturedOtp = null;
+      process.env.BREVO_API_KEY = "test-brevo-key";
+      process.env.EMAIL_FROM_ADDRESS = "no-reply@nexora.local";
+      globalThis.fetch = async (url, init) => {
+        if (String(url).includes("api.brevo.com")) {
+          const parsed = JSON.parse(String(init.body));
+          const match = /\b(\d{6})\b/.exec(parsed.textContent || "");
+          capturedOtp = match ? match[1] : null;
+          return { ok: true, status: 201, json: async () => ({ messageId: "test" }) };
+        }
+        return prevFetch(url, init);
+      };
+      try {
+        const otpReqRes = await invokeApp({
+          method: "POST",
+          url: "/api/auth/register/request-otp",
+          body: {
+            organizationName: `E2E College ${runSuffix}`,
+            name: "E2E Admin",
+            email: regEmail,
+            password: "TestPassword!2026",
+            confirmPassword: "TestPassword!2026",
+          },
+        });
+        assert.equal(otpReqRes.status, 200);
+        assert.ok(capturedOtp);
+      } finally {
+        globalThis.fetch = prevFetch;
+        if (prevBrevoKey === undefined) delete process.env.BREVO_API_KEY;
+        else process.env.BREVO_API_KEY = prevBrevoKey;
+        if (prevFromAddr === undefined) delete process.env.EMAIL_FROM_ADDRESS;
+        else process.env.EMAIL_FROM_ADDRESS = prevFromAddr;
+      }
+
       const regRes = await invokeApp({
         method: "POST",
-        url: "/api/auth/register",
+        url: "/api/auth/register/verify-otp",
         body: {
-          organizationName: `E2E College ${runSuffix}`,
-          name: "E2E Admin",
-          email: `e2e-admin-${runSuffix}@nexora.local`,
-          password: "TestPassword!2026",
+          email: regEmail,
+          otp: capturedOtp,
         },
       });
       assert.equal(regRes.status, 201);
@@ -508,7 +551,7 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
       assert.equal(meRes.status, 200);
       assert.equal(meRes.body.data.organization.plan, "FREE");
 
-      // Create counselor and viewer via Admin API
+      // Create counselor (2nd active user on FREE succeeds; 3rd user rejected with PLAN_LIMIT_REACHED)
       const counselorEmail = `e2e-counselor-${runSuffix}@nexora.local`;
       const viewerEmail = `e2e-viewer-${runSuffix}@nexora.local`;
       const counselorCreate = await invokeApp({
@@ -525,34 +568,21 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
       assert.equal(counselorCreate.status, 201);
       const counselorId = counselorCreate.body.data.id;
 
-      const viewerCreate = await invokeApp({
+      const blockedThirdUser = await invokeApp({
         method: "POST",
         url: "/api/users",
         headers: { authorization: `Bearer ${adminToken}` },
         body: {
-          name: "E2E Viewer",
+          name: "Blocked Viewer",
           email: viewerEmail,
           password: "TestPassword!2026",
           role: "VIEWER",
         },
       });
-      assert.equal(viewerCreate.status, 201);
+      assert.equal(blockedThirdUser.status, 403);
+      assert.equal(blockedThirdUser.body.code, "PLAN_LIMIT_REACHED");
 
-      // Configure mock voice provider + create lead + initiate AI call + record outcome
-      const voiceProvRes = await invokeApp({
-        method: "POST",
-        url: "/api/communications/providers",
-        headers: { authorization: `Bearer ${adminToken}` },
-        body: {
-          name: "Mock Voice",
-          channel: "VOICE",
-          provider: "MOCK",
-          isDefault: true,
-          isActive: true,
-        },
-      });
-      assert.equal(voiceProvRes.status, 201);
-
+      // FREE plan blocks AI calling before upgrade
       const leadCreateRes = await invokeApp({
         method: "POST",
         url: "/api/leads",
@@ -568,6 +598,106 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
       assert.equal(leadCreateRes.status, 201);
       const leadId = leadCreateRes.body.data.id;
 
+      const freeCallDenied = await invokeApp({
+        method: "POST",
+        url: "/api/communications/voice/initiate",
+        headers: { authorization: `Bearer ${adminToken}` },
+        body: { leadId, purpose: "Should be blocked on FREE" },
+      });
+      assert.equal(freeCallDenied.status, 403);
+      assert.equal(freeCallDenied.body.code, "FEATURE_NOT_AVAILABLE");
+
+      // Upgrade org via Razorpay Test-Mode checkout verification
+      process.env.RAZORPAY_KEY_ID = "rzp_test_local_pg_key";
+      process.env.RAZORPAY_KEY_SECRET = "local_pg_razorpay_secret_1234";
+      process.env.RAZORPAY_WEBHOOK_SECRET = "local_pg_webhook_secret_5678";
+      const prevFetchForRzp = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        if (String(url).includes("api.razorpay.com/v1/orders")) {
+          const parsed = JSON.parse(String(init.body));
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: `order_pg_${runSuffix}`,
+              amount: parsed.amount,
+              currency: "INR",
+            }),
+          };
+        }
+        if (String(url).includes("api.razorpay.com/v1/payments/")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: `pay_pg_${runSuffix}`,
+              order_id: `order_pg_${runSuffix}`,
+              status: "captured",
+              amount: 149900,
+              currency: "INR",
+            }),
+          };
+        }
+        return prevFetchForRzp(url, init);
+      };
+      try {
+        const orderRes = await invokeApp({
+          method: "POST",
+          url: "/api/subscriptions/checkout/order",
+          headers: { authorization: `Bearer ${adminToken}` },
+          body: { plan: "PRO" },
+        });
+        assert.equal(orderRes.status, 201);
+        assert.equal(orderRes.body.data.amountInPaise, 149900);
+
+        const orderId = orderRes.body.data.orderId;
+        const paymentId = `pay_pg_${runSuffix}`;
+        const sig = crypto
+          .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+          .update(`${orderId}|${paymentId}`)
+          .digest("hex");
+
+        const verifyRes = await invokeApp({
+          method: "POST",
+          url: "/api/subscriptions/checkout/verify",
+          headers: { authorization: `Bearer ${adminToken}` },
+          body: { orderId, paymentId, signature: sig },
+        });
+        assert.equal(verifyRes.status, 200);
+        assert.equal(verifyRes.body.data.effectivePlan, "PRO");
+      } finally {
+        globalThis.fetch = prevFetchForRzp;
+      }
+
+      // Now PRO is active: 3rd active user (VIEWER) succeeds
+      const viewerCreate = await invokeApp({
+        method: "POST",
+        url: "/api/users",
+        headers: { authorization: `Bearer ${adminToken}` },
+        body: {
+          name: "E2E Viewer",
+          email: viewerEmail,
+          password: "TestPassword!2026",
+          role: "VIEWER",
+        },
+      });
+      assert.equal(viewerCreate.status, 201);
+
+      // Configure mock voice provider + initiate AI call + record outcome
+      const voiceProvRes = await invokeApp({
+        method: "POST",
+        url: "/api/communications/providers",
+        headers: { authorization: `Bearer ${adminToken}` },
+        body: {
+          name: "Mock Voice",
+          channel: "VOICE",
+          provider: "MOCK",
+          isDefault: true,
+          isActive: true,
+        },
+      });
+      assert.equal(voiceProvRes.status, 201);
+
       // Counselor signs in and initiates AI admission call
       const counselorLogin = await invokeApp({
         method: "POST",
@@ -575,7 +705,7 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
         body: { email: counselorEmail, password: "TestPassword!2026" },
       });
       assert.equal(counselorLogin.status, 200);
-      assert.equal(counselorLogin.body.data.user.organizationPlan, "FREE");
+      assert.equal(counselorLogin.body.data.user.organizationPlan, "PRO");
       const counselorToken = counselorLogin.body.data.accessToken;
 
       const aiCallRes = await invokeApp({
@@ -680,6 +810,155 @@ test("NEXORA Isolated Local PostgreSQL Integration Suite", async (t) => {
       const paidLead = await prisma.lead.findUnique({ where: { id: leadId } });
       assert.equal(paidLead.stage, LeadStage.ADMISSION_DONE);
       assert.equal(paidLead.status, LeadStatus.ADMISSION_DONE);
+    }
+  );
+
+  await t.test(
+    "PostgreSQL SELECT FOR UPDATE prevents concurrent lead/user limit bypass and enforces webhook idempotency & safe expiry downgrade",
+    async () => {
+      const { LeadService } = require("../../dist/src/modules/lead/lead.service.js");
+      const { UserService } = require("../../dist/src/modules/user/user.service.js");
+      const { SubscriptionService } = require("../../dist/src/modules/subscription/subscription.service.js");
+
+      const leadSvc = new LeadService();
+      leadSvc.automationExecutor.execute = async () => ({ executed: false });
+      const userSvc = new UserService();
+      const subSvc = new SubscriptionService();
+
+      const org = await prisma.organization.create({
+        data: {
+          name: `Concurrent Quota Org ${runSuffix}`,
+          slug: `concurrent-quota-${runSuffix}`,
+          plan: Plan.FREE,
+          creationSource: "SELF_SERVE_OTP",
+          subscriptionManagement: "SELF_SERVE",
+          subscriptionStatus: "FREE",
+          isActive: true,
+        },
+      });
+      createdOrgIds.push(org.id);
+
+      const adminUser = await prisma.user.create({
+        data: {
+          organizationId: org.id,
+          name: "Quota Admin",
+          email: `quota-admin-${runSuffix}@nexora.local`,
+          password: "hash",
+          role: Role.ADMIN,
+          isActive: true,
+        },
+      });
+
+      // Pre-fill 49 leads cleanly
+      await prisma.lead.createMany({
+        data: Array.from({ length: 49 }, (_, i) => ({
+          organizationId: org.id,
+          name: `Pre Lead ${i + 1}`,
+          phone: `+919800000${String(i).padStart(3, "0")}`,
+        })),
+      });
+
+      // Fire 5 concurrent createLead requests at 49/50 quota -> strictly 1 must succeed!
+      const leadAttempts = await Promise.allSettled(
+        Array.from({ length: 5 }, (_, i) =>
+          leadSvc.createLead(org.id, adminUser.id, Role.ADMIN, {
+            name: `Race Lead ${i + 1}`,
+            phone: `+91989999000${i}`,
+          })
+        )
+      );
+      const leadSuccesses = leadAttempts.filter((r) => r.status === "fulfilled");
+      const leadRejected = leadAttempts.filter((r) => r.status === "rejected");
+      assert.equal(leadSuccesses.length, 1);
+      assert.equal(leadRejected.length, 4);
+      for (const rej of leadRejected) {
+        assert.equal(rej.reason.code, "PLAN_LIMIT_REACHED");
+      }
+      const totalLeadsInDb = await prisma.lead.count({ where: { organizationId: org.id } });
+      assert.equal(totalLeadsInDb, 50);
+
+      // Fire 3 concurrent createUser requests at 1/2 active user quota -> strictly 1 must succeed!
+      const userAttempts = await Promise.allSettled(
+        Array.from({ length: 3 }, (_, i) =>
+          userSvc.createUser(Role.ADMIN, org.id, {
+            name: `Race User ${i + 1}`,
+            email: `race-user-${i}-${runSuffix}@nexora.local`,
+            password: "StrongPassword!2026",
+            role: Role.COUNSELOR,
+          })
+        )
+      );
+      const userSuccesses = userAttempts.filter((r) => r.status === "fulfilled");
+      const userRejected = userAttempts.filter((r) => r.status === "rejected");
+      assert.equal(userSuccesses.length, 1);
+      assert.equal(userRejected.length, 2);
+      const totalUsersInDb = await prisma.user.count({
+        where: { organizationId: org.id, isActive: true },
+      });
+      assert.equal(totalUsersInDb, 2);
+
+      // Test Razorpay webhook idempotency & auto-expiry preserving all 50 leads
+      process.env.RAZORPAY_KEY_SECRET = "local_pg_secret";
+      process.env.RAZORPAY_WEBHOOK_SECRET = "local_pg_wh_secret";
+      await prisma.subscriptionPayment.create({
+        data: {
+          organizationId: org.id,
+          initiatedById: adminUser.id,
+          plan: Plan.PRO,
+          amount: "1499.00",
+          currency: "INR",
+          status: "CREATED",
+          mode: "TEST",
+          gateway: "RAZORPAY",
+          gatewayOrderId: `order_wh_pg_${runSuffix}`,
+          receiptNumber: `RCP-WH-${runSuffix}`,
+        },
+      });
+
+      const whBody = Buffer.from(
+        JSON.stringify({
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: {
+                id: `pay_wh_pg_${runSuffix}`,
+                order_id: `order_wh_pg_${runSuffix}`,
+                status: "captured",
+                amount: 149900,
+                currency: "INR",
+              },
+            },
+          },
+        }),
+        "utf8"
+      );
+      const whSig = crypto
+        .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+        .update(whBody)
+        .digest("hex");
+
+      const firstWh = await subSvc.handleRazorpayWebhook(whBody, whSig, `evt_pg_${runSuffix}`);
+      assert.equal(firstWh.processed, true);
+      assert.equal(firstWh.duplicate, false);
+
+      const dupWh = await subSvc.handleRazorpayWebhook(whBody, whSig, `evt_pg_${runSuffix}`);
+      assert.equal(dupWh.duplicate, true);
+      assert.equal(dupWh.processed, false);
+
+      // Simulate expired PRO -> safe downgrade to FREE without deleting leads
+      await prisma.organization.update({
+        where: { id: org.id },
+        data: { currentPeriodEnd: new Date(Date.now() - 60_000) },
+      });
+      const afterExpiry = await subSvc.getOrganizationSubscriptionSummary(org.id);
+      assert.equal(afterExpiry.effectivePlan, Plan.FREE);
+      assert.equal(afterExpiry.subscriptionStatus, "EXPIRED");
+      assert.equal(afterExpiry.usage.leadsCount, 50);
+
+      const auditCount = await prisma.subscriptionAuditLog.count({
+        where: { organizationId: org.id, action: "EXPIRED_DOWNGRADE" },
+      });
+      assert.equal(auditCount, 1);
     }
   );
 });

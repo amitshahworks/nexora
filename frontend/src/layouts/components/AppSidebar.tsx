@@ -2,6 +2,7 @@ import {
   Bell,
   Bot,
   Building2,
+  CreditCard,
   FileText,
   GraduationCap,
   LayoutDashboard,
@@ -170,6 +171,15 @@ export default function AppSidebar({ mobile = false, onNavigate }: Props) {
                   to="/users"
                   icon={UserCog}
                   label="Users"
+                  onClick={onNavigate}
+                />
+              )}
+
+              {isAdmin && (
+                <SidebarItem
+                  to="/billing"
+                  icon={CreditCard}
+                  label="Billing & Plan"
                   onClick={onNavigate}
                 />
               )}

@@ -10,6 +10,11 @@ import { Link } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useAuthStore } from "@/store/auth.store";
+import {
+  hasSubscriptionFeature,
+  useCurrentSubscription,
+} from "@/features/subscription/hooks/useSubscription";
+import SubscriptionUpgradeBanner from "@/features/subscription/components/SubscriptionUpgradeBanner";
 import StatCard from "../components/StatCard";
 import LeadChart from "../components/LeadChart";
 import RecentLeads from "../components/RecentLeads";
@@ -40,10 +45,16 @@ interface CounselorStat {
 }
 
 export default function OrganizationDashboard() {
+  const { data: subscription } = useCurrentSubscription();
+  const hasAdvancedAnalytics = hasSubscriptionFeature(
+    subscription,
+    "ADVANCED_ANALYTICS"
+  );
+
   const { data, isLoading, isError } = useDashboard();
-  const { data: sources = [] } = useSources();
+  const { data: sources = [] } = useSources(hasAdvancedAnalytics);
   const { data: pipeline = [] } = usePipeline();
-  const { data: counselors = [] } = useCounselors();
+  const { data: counselors = [] } = useCounselors(hasAdvancedAnalytics);
   const { data: overdueFollowups = [] } = useOverdueFollowups();
 
   const user = useAuthStore((state) => state.user);
@@ -127,7 +138,13 @@ export default function OrganizationDashboard() {
 
         <Card className="p-6">
           <h3 className="mb-4 font-semibold">Lead Sources</h3>
-          {(sources as SourceStat[]).length === 0 ? (
+          {!hasAdvancedAnalytics ? (
+            <SubscriptionUpgradeBanner
+              compact
+              title="Advanced Analytics Locked"
+              description="Lead source attribution requires a PRO or ENTERPRISE plan."
+            />
+          ) : (sources as SourceStat[]).length === 0 ? (
             <p className="text-sm text-muted-foreground">No source data.</p>
           ) : (
             <div className="space-y-3">
@@ -187,7 +204,13 @@ export default function OrganizationDashboard() {
 
         <Card className="p-6">
           <h3 className="mb-4 font-semibold">Counselor Performance</h3>
-          {(counselors as CounselorStat[]).length === 0 ? (
+          {!hasAdvancedAnalytics ? (
+            <SubscriptionUpgradeBanner
+              compact
+              title="Counselor Analytics Locked"
+              description="Counselor conversion metrics require a PRO or ENTERPRISE plan."
+            />
+          ) : (counselors as CounselorStat[]).length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No counselor metrics available.
             </p>

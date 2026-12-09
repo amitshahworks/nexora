@@ -23,6 +23,7 @@ import platformDashboardRoutes from "./modules/platform-dashboard/platform-dashb
 import communicationRoutes from "./modules/communication/communication.routes";
 import messageTemplateRoutes from "./modules/message-template/message-template.routes";
 import automationRoutes from "./modules/automation/automation.routes";
+import subscriptionRoutes from "./modules/subscription/subscription.routes";
 
 const app = express();
 
@@ -141,6 +142,7 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/communications", communicationRoutes);
 app.use("/api/message-templates", messageTemplateRoutes);
 app.use("/api/automations", automationRoutes);
+app.use("/api/subscriptions", subscriptionRoutes);
 
 /**
  * Global error handler.

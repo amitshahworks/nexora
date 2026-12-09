@@ -20,6 +20,7 @@ import {
 } from "./user.types";
 import { BCRYPT_ROUNDS } from "../../config/security";
 import { buildPaginationMeta, getPagination } from "../../utils/pagination";
+import { subscriptionService } from "../subscription/subscription.service";
 
 export class UserService {
   /**
@@ -136,6 +137,9 @@ export class UserService {
         name: true,
         email: true,
         role: true,
+        emailVerified: true,
+        password: true,
+        googleId: true,
         createdAt: true,
 
         organization: {
@@ -153,7 +157,17 @@ export class UserService {
       throw new AppError("User not found", 404);
     }
 
-    return user;
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      emailVerified: user.emailVerified,
+      hasPassword: Boolean(user.password),
+      hasGoogleLinked: Boolean(user.googleId),
+      createdAt: user.createdAt,
+      organization: user.organization,
+    };
   }
 
   /**
@@ -205,23 +219,31 @@ export class UserService {
 
     const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-    const user = await prisma.user.create({
-      data: {
+    const user = await prisma.$transaction(async (tx) => {
+      await subscriptionService.assertWithinTeamMemberLimit(
+        tx,
         organizationId,
-        name,
-        email,
-        password: hashedPassword,
-        role,
-      },
+        1
+      );
 
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      return tx.user.create({
+        data: {
+          organizationId,
+          name,
+          email,
+          password: hashedPassword,
+          role,
+        },
+
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+        },
+      });
     });
 
     return user;
@@ -354,24 +376,39 @@ export class UserService {
       throw new AppError("You cannot change your own status", 400);
     }
 
-    const updatedUser = await prisma.user.update({
-      where: {
-        id: userId,
-      },
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      if (
+        !user.isActive &&
+        data.isActive &&
+        user.organizationId &&
+        user.role !== Role.SUPER_ADMIN
+      ) {
+        await subscriptionService.assertWithinTeamMemberLimit(
+          tx,
+          user.organizationId,
+          1
+        );
+      }
 
-      data: {
-        isActive: data.isActive,
-        ...(data.isActive ? {} : { refreshToken: null }),
-      },
+      return tx.user.update({
+        where: {
+          id: userId,
+        },
 
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+        data: {
+          isActive: data.isActive,
+          ...(data.isActive ? {} : { refreshToken: null }),
+        },
+
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+        },
+      });
     });
 
     return updatedUser;

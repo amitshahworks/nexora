@@ -134,9 +134,16 @@ export default function OrganizationTable({
                       </TableCell>
 
                       <TableCell>
-                        <Badge variant="secondary">
-                          {organization.plan}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="secondary">
+                            {organization.plan}
+                          </Badge>
+                          {organization.subscriptionStatus && (
+                            <Badge variant="outline" className="text-[10px]">
+                              {organization.subscriptionStatus.replace(/_/g, " ")}
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
 
                       <TableCell>

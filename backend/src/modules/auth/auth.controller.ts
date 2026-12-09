@@ -1,50 +1,75 @@
 import { Request, Response } from "express";
 import { AuthService } from "./auth.service";
 import { asyncHandler } from "../../utils/async-handler";
-import {ApiResponse} from "../../utils/api-response";
+import { ApiResponse } from "../../utils/api-response";
 
 export class AuthController {
-  private authService =
-    new AuthService();
+  private authService = new AuthService();
 
-    //register
-  register = asyncHandler(
-    async (req: Request, res: Response) => {
-      const result = await this.authService.register(req.body);
-      return ApiResponse.success(res, result, 201);
-    }
-  );
+  register = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.register(req.body);
+    return ApiResponse.success(res, result, 200);
+  });
 
-  //login
-  login = asyncHandler(
-    async (req: Request, res: Response) => {
-      const result = await this.authService.login(req.body);
-      return ApiResponse.success(res, result);
-    }
-  );
+  requestRegistrationOtp = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.requestRegistrationOtp(req.body);
+    return ApiResponse.success(res, result, 200);
+  });
 
-  //refresh token
-  refreshToken = asyncHandler(
-    async (req: Request, res: Response) => {
-      const { refreshToken } = req.body;
+  verifyRegistrationOtp = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.verifyRegistrationOtp(req.body);
+    return ApiResponse.success(res, result, 201);
+  });
 
-        const result =
-          await this.authService.refreshToken(
-            refreshToken
-          );
+  login = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.login(req.body);
+    return ApiResponse.success(res, result);
+  });
 
-        return ApiResponse.success(res, result);
-      } 
+  googleAuth = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.authenticateWithGoogle(req.body);
+    return ApiResponse.success(res, result);
+  });
+
+  linkGoogle = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.linkGoogleAccount(
+      req.body,
+      req.user?.userId
     );
+    return ApiResponse.success(res, result);
+  });
 
-    //logout 
-  logout = asyncHandler(
-    async (req: Request, res: Response) => {
-      const result = await this.authService.logout(req.user.userId);
-      return ApiResponse.success(res, result);
-      });
-    
-  
-         
-    
+  forgotPassword = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.requestPasswordReset(req.body);
+    return ApiResponse.success(res, result);
+  });
+
+  verifyResetOtp = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.verifyPasswordResetOtp(req.body);
+    return ApiResponse.success(res, result);
+  });
+
+  resetPassword = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.resetPassword(req.body);
+    return ApiResponse.success(res, result);
+  });
+
+  changePassword = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.changePassword(
+      req.user.userId,
+      req.body
+    );
+    return ApiResponse.success(res, result);
+  });
+
+  refreshToken = asyncHandler(async (req: Request, res: Response) => {
+    const { refreshToken } = req.body;
+    const result = await this.authService.refreshToken(refreshToken);
+    return ApiResponse.success(res, result);
+  });
+
+  logout = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.authService.logout(req.user.userId);
+    return ApiResponse.success(res, result);
+  });
 }

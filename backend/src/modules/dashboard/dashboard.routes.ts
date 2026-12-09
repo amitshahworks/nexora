@@ -11,6 +11,7 @@ import { Role } from "@prisma/client";
 
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
+import { requireSubscriptionFeature } from "../subscription/subscription.middleware";
 import { DashboardController } from "./dashboard.controller";
 
 const router = Router();
@@ -39,6 +40,7 @@ router.get(
   "/sources",
   authMiddleware,
   authorize(...ORGANIZATION_DASHBOARD_ROLES),
+  requireSubscriptionFeature("ADVANCED_ANALYTICS"),
   dashboardController.getSources
 );
 
@@ -74,6 +76,7 @@ router.get(
   "/counselors",
   authMiddleware,
   authorize(...ORGANIZATION_DASHBOARD_ROLES),
+  requireSubscriptionFeature("ADVANCED_ANALYTICS"),
   dashboardController.getCounselorStats
 );
 
@@ -81,6 +84,7 @@ router.get(
   "/trends",
   authMiddleware,
   authorize(...ORGANIZATION_DASHBOARD_ROLES),
+  requireSubscriptionFeature("ADVANCED_ANALYTICS"),
   dashboardController.getMonthlyTrends
 );
 

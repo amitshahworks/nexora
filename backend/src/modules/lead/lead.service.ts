@@ -38,6 +38,7 @@ import {
 import {
   AutomationEvent,
 } from "../automation/automation.events";
+import { subscriptionService } from "../subscription/subscription.service";
 
 import {
   buildLeadAccessWhere,
@@ -125,6 +126,8 @@ export class LeadService {
     }
 
     const lead = await prisma.$transaction(async (tx) => {
+      await subscriptionService.assertWithinLeadLimit(tx, organizationId, 1);
+
       const createdLead = await tx.lead.create({
         data: {
           organizationId,
@@ -1094,6 +1097,11 @@ export class LeadService {
       >
     >
   ) {
+    await subscriptionService.assertFeatureEnabled(
+      organizationId,
+      "CSV_IMPORT_EXPORT"
+    );
+
     const MAX_CSV_IMPORT_ROWS = 2000;
     if (leads.length > MAX_CSV_IMPORT_ROWS) {
       throw new AppError(
@@ -1148,17 +1156,19 @@ export class LeadService {
         }
       }
 
-      await prisma.lead.create({
-        data: {
-          organizationId,
-          name,
-          phone,
-          email,
-          source:
-            row.source?.trim(),
-          notes:
-            row.notes?.trim(),
-        },
+      await prisma.$transaction(async (tx) => {
+        await subscriptionService.assertWithinLeadLimit(tx, organizationId, 1);
+
+        await tx.lead.create({
+          data: {
+            organizationId,
+            name,
+            phone,
+            email,
+            source: row.source?.trim(),
+            notes: row.notes?.trim(),
+          },
+        });
       });
 
       imported++;

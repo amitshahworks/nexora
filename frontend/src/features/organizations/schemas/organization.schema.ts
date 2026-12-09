@@ -18,6 +18,10 @@ export const createOrganizationSchema = z.object({
     .regex(/[0-9]/, "Password must contain a number")
     .regex(/[^A-Za-z0-9]/, "Password must contain a special character"),
   plan: z.enum(["FREE", "PRO", "ENTERPRISE"]),
+  isComplimentary: z.boolean().optional(),
+  complimentaryExpiresAt: z.string().nullable().optional(),
+  customMaxLeads: z.number().int().min(1).nullable().optional(),
+  customMaxUsers: z.number().int().min(1).nullable().optional(),
 });
 
 export const updateOrganizationSchema = z.object({

@@ -1,8 +1,5 @@
 /**
  * Type contracts for authentication requests and responses.
- *
- * These interfaces define the data shape used between the auth controller,
- * service layer, and API responses.
  */
 
 import { Plan, Role } from "@prisma/client";
@@ -12,6 +9,20 @@ export interface RegisterInput {
   name: string;
   email: string;
   password: string;
+  confirmPassword?: string;
+}
+
+export interface RequestRegistrationOtpResponse {
+  verificationRequired: true;
+  email: string;
+  expiresInSeconds: number;
+  resendCooldownSeconds: number;
+  message: string;
+}
+
+export interface VerifyRegistrationOtpInput {
+  email: string;
+  otp: string;
 }
 
 export interface AuthUserResponse {
@@ -48,6 +59,53 @@ export interface LoginResponse {
   accessToken: string;
   refreshToken: string;
   user: AuthUserResponse;
+}
+
+export interface GoogleAuthInput {
+  idToken: string;
+  organizationName?: string;
+}
+
+export interface GoogleAuthResponse extends LoginResponse {
+  organization?: {
+    id: string;
+    name: string;
+    slug: string;
+    plan: Plan;
+  };
+  isNewOrganization?: boolean;
+}
+
+export interface GoogleLinkInput {
+  idToken: string;
+  password: string;
+}
+
+export interface ForgotPasswordInput {
+  email: string;
+}
+
+export interface VerifyResetOtpInput {
+  email: string;
+  otp: string;
+}
+
+export interface VerifyResetOtpResponse {
+  resetToken: string;
+  expiresInSeconds: number;
+}
+
+export interface ResetPasswordInput {
+  resetToken: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export interface ChangePasswordInput {
+  currentPassword?: string;
+  googleIdToken?: string;
+  newPassword: string;
+  confirmPassword: string;
 }
 
 export interface RefreshTokenResponse {

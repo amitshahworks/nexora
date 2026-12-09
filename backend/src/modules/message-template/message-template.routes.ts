@@ -17,6 +17,7 @@ import {
 import {
   validate,
 } from "../../middlewares/validate.middleware";
+import { requireSubscriptionFeature } from "../subscription/subscription.middleware";
 
 import {
   MessageTemplateController,
@@ -60,6 +61,7 @@ router.post(
     Role.ADMIN,
     Role.COUNSELOR
   ),
+  requireSubscriptionFeature("MESSAGE_TEMPLATES"),
   validate(
     createMessageTemplateSchema
   ),
@@ -73,6 +75,7 @@ router.patch(
     Role.ADMIN,
     Role.COUNSELOR
   ),
+  requireSubscriptionFeature("MESSAGE_TEMPLATES"),
   validate(
     updateMessageTemplateSchema
   ),
@@ -85,6 +88,7 @@ router.delete(
   authorize(
     Role.ADMIN
   ),
+  requireSubscriptionFeature("MESSAGE_TEMPLATES"),
   messageTemplateController
     .deleteTemplate
 );

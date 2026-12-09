@@ -5,6 +5,7 @@ import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorize } from "../../middlewares/authorize.middleware";
 import { documentUpload } from "../../middlewares/upload.middleware";
 import { requireLeadParamAccess } from "../../middlewares/lead-access.middleware";
+import { requireSubscriptionFeature } from "../subscription/subscription.middleware";
 
 import { DocumentController } from "./document.controller";
 
@@ -31,6 +32,7 @@ router.post(
     Role.ADMIN,
     Role.COUNSELOR
   ),
+  requireSubscriptionFeature("DOCUMENTS"),
   requireLeadParamAccess("id"),
   documentUpload,
   documentController.uploadDocument
@@ -59,6 +61,7 @@ router.delete(
     Role.ADMIN,
     Role.COUNSELOR
   ),
+  requireSubscriptionFeature("DOCUMENTS"),
   documentController.deleteDocument
 );
 
