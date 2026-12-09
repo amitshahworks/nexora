@@ -168,75 +168,14 @@ function parseJsonObject(rawText: string): Record<string, unknown> | null {
   }
 }
 
-// Temporary one-shot diagnostic. Log structured Google fields only.
-let geminiPreflightRecorded = false;
-const geminiRequestFields = new Set([
-  "request", "generatecontentrequest", "model", "systeminstruction", "contents",
-  "parts", "role", "text", "generationconfig", "temperature", "responsemimetype",
-  "responseschema", "responsejsonschema",
-]);
-
-type GeminiErrorBody = {
-  error?: { status?: unknown; message?: unknown; details?: Array<{
-    "@type"?: string;
-    reason?: unknown;
-    fieldViolations?: Array<{ field?: unknown }>;
-  }> };
-};
-
-async function logGeminiPreflight(response: Response, model: string, key: string) {
-  const payload: GeminiErrorBody | null = response.ok ? null : await response.json().catch(() => null);
-  const error = payload?.error;
-  const details = Array.isArray(error?.details) ? error.details : [];
-  const reason = details.find((item) => item?.["@type"] === "type.googleapis.com/google.rpc.ErrorInfo")?.reason;
-  const safeReason = (value: unknown): string | null =>
-    typeof value === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(value) && !value.includes(key)
-      ? value
-      : null;
-  let reasonCode = safeReason(reason) ?? safeReason(error?.status);
-  if (reasonCode === "FAILED_PRECONDITION" && typeof error?.message === "string") {
-    // Match known explanations, while keeping Google's raw message out of logs.
-    const message = error.message.toLowerCase();
-    if (message.includes("user location is not supported for the api use")) {
-      reasonCode = "LOCATION_NOT_SUPPORTED";
-    } else if (message.includes("free tier is not available in your country")) {
-      reasonCode = "FREE_TIER_REGION_UNAVAILABLE";
-    } else if (message.includes("free tier is not available for this project")) {
-      reasonCode = "FREE_TIER_PROJECT_UNAVAILABLE";
-    }
-  }
-  const rejectedFields = details.flatMap((item) => {
-    if (item?.["@type"] !== "type.googleapis.com/google.rpc.BadRequest" || !Array.isArray(item.fieldViolations)) {
-      return [];
-    }
-    return item.fieldViolations.map((violation) => violation?.field).filter((field): field is string =>
-      typeof field === "string" && field.length <= 120 && !field.includes(key) &&
-      field.split(".").every((part) => /^[A-Za-z_]+(?:\[\d{1,6}\])?$/.test(part) &&
-        geminiRequestFields.has(part.replace(/\[\d+\]$/, "").replace(/_/g, "").toLowerCase()))
-    );
-  });
-
-  console.warn("Gemini preflight diagnostic", {
-    model: /^(?:models\/)?(?:gemini|gemma)-[a-z0-9][a-z0-9.-]{0,79}$/.test(model) && !model.includes(key)
-      ? model
-      : "[redacted]",
-    httpStatus: response.status,
-    reason: reasonCode,
-    rejectedFields: [...new Set(rejectedFields)].slice(0, 10),
-  });
-}
-
 async function invokeGeminiJson(
   geminiKey: string,
   systemInstruction: string,
   userPrompt: string,
-  config?: Record<string, unknown>,
-  diagnosePreflight = false
+  config?: Record<string, unknown>
 ): Promise<Record<string, unknown> | null> {
   const model =
     getStringConfig(config, "aiModel", "GEMINI_MODEL") || "gemini-3.5-flash-lite";
-  const captureDiagnostic = diagnosePreflight && !geminiPreflightRecorded;
-  if (captureDiagnostic) geminiPreflightRecorded = true;
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
@@ -256,7 +195,6 @@ async function invokeGeminiJson(
     }
   );
 
-  if (captureDiagnostic) await logGeminiPreflight(response, model, geminiKey);
   if (!response.ok) {
     return null;
   }
@@ -310,8 +248,7 @@ async function invokeOpenAiJson(
 async function invokeAiJsonCompletion(
   systemInstruction: string,
   userPrompt: string,
-  config?: Record<string, unknown>,
-  diagnosePreflight = false
+  config?: Record<string, unknown>
 ): Promise<{
   json: Record<string, unknown> | null;
   provider: AiCallingProviderUsed;
@@ -334,8 +271,7 @@ async function invokeAiJsonCompletion(
           geminiKey,
           systemInstruction,
           userPrompt,
-          config,
-          diagnosePreflight
+          config
         );
         if (json) {
           return { json, provider: "GEMINI", simulated: false };
@@ -389,8 +325,7 @@ function buildSimulatedAiPlan(
 }
 
 export async function generateAiAdmissionCallPlan(
-  input: GenerateAiAdmissionCallInput,
-  diagnosePreflight = false
+  input: GenerateAiAdmissionCallInput
 ): Promise<AiAdmissionCallPlan> {
   const fallback = buildSimulatedAiPlan(input);
   const guidance = defaultStageGuidance(input.leadStage);
@@ -412,8 +347,7 @@ export async function generateAiAdmissionCallPlan(
   const aiResult = await invokeAiJsonCompletion(
     "You are a polite, helpful educational institution admissions voice assistant. Output valid JSON only.",
     userPrompt,
-    input.config,
-    diagnosePreflight
+    input.config
   );
 
   if (!aiResult.json) {

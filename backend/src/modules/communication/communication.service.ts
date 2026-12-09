@@ -295,8 +295,6 @@ export class CommunicationService {
       input.purpose?.trim() ||
       "Admission enquiry & counseling call";
 
-    const diagnosePreflight = provider.provider === CommunicationProviderType.MOCK &&
-      lead.id === process.env.NEXORA_GEMINI_DIAGNOSTIC_LEAD_ID?.trim();
     const aiPlan = await generateAiAdmissionCallPlan({
       leadName: lead.name,
       leadEmail: lead.email,
@@ -311,7 +309,7 @@ export class CommunicationService {
       counselorName: user.name,
       purpose,
       config: providerConfig,
-    }, diagnosePreflight);
+    });
 
     const initialConversation: ConversationTurnEntry[] = [
       {
