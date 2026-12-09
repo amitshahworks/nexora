@@ -15,6 +15,7 @@ A modern SaaS CRM built for educational institutions to manage admissions, leads
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql)
 ![Prisma](https://img.shields.io/badge/Prisma-ORM-2D3748?logo=prisma)
 ![License](https://img.shields.io/badge/License-MIT-green)
+![Release](https://img.shields.io/badge/Release-v1.1.0-blue)
 
 </div>
 
@@ -322,9 +323,9 @@ PostgreSQL (Neon)
 
 ---
 
-# Release & Verification Status (₹0-Budget Final Handover)
+# Release & Verification Status (v1.1.0 — ₹0-Budget Final Handover)
 
-NEXORA is finalized and frozen as a **₹0-budget release**, distinguishing verified live behavior, mocked/unit-tested code paths, and external provider trial restrictions:
+NEXORA `v1.1.0` is finalized and frozen as a **₹0-budget release**, distinguishing verified live behavior, mocked/unit-tested code paths, and external provider trial restrictions:
 
 ## 1. Implemented & Live-Verified Functionality
 

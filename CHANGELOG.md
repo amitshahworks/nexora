@@ -4,7 +4,7 @@ All notable changes to the **NEXORA** Multi-Tenant CRM and Admissions Management
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — Proposed Patch Release `v1.0.1`
+## [1.1.0] — 2026-12-09
 
 ### Added
 - **Authentication Enhancement (`20261209180000_add_auth_otp_and_google`):**
