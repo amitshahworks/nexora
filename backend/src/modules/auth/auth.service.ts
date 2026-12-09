@@ -13,6 +13,7 @@ import {
 import { generateSlug } from "../../utils/slug";
 import { AuthEmailService } from "./email.service";
 import { verifyGoogleIdToken } from "./google-auth.helper";
+import { verifyEmailDomainDeliverable } from "./email-validation.helper";
 import {
   generateResetSessionToken,
   generateSixDigitOtp,
@@ -166,7 +167,7 @@ export class AuthService {
   async requestRegistrationOtp(
     data: RegisterInput
   ): Promise<RequestRegistrationOtpResponse> {
-    const email = data.email.trim().toLowerCase();
+    const email = await verifyEmailDomainDeliverable(data.email);
     const organizationName = data.organizationName.trim();
     const name = data.name.trim();
 
@@ -743,6 +744,13 @@ export class AuthService {
       !user.emailVerified ||
       !user.organization?.isActive
     ) {
+      return genericResponse;
+    }
+
+    try {
+      await verifyEmailDomainDeliverable(email);
+    } catch {
+      // Preserve enumeration-safe generic response without consuming Brevo quota.
       return genericResponse;
     }
 

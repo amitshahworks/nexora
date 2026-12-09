@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeAndValidateEmailSyntax } from "./email-validation.helper";
 
 const strongPasswordSchema = z
   .string()
@@ -12,7 +13,10 @@ const normalizedEmailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .email("Invalid email format");
+  .refine((value) => normalizeAndValidateEmailSyntax(value).valid, {
+    message: "Please enter a valid email address",
+  })
+  .transform((value) => normalizeAndValidateEmailSyntax(value).normalized);
 
 const otpCodeSchema = z
   .string()

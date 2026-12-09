@@ -34,6 +34,12 @@ const {
 const { SubscriptionService, subscriptionService } = require("../dist/src/modules/subscription/subscription.service.js");
 const { clearGoogleJwksCache } = require("../dist/src/modules/auth/google-auth.helper.js");
 const { clearConsumedGoogleJtiCache } = require("../dist/src/modules/auth/auth.service.js");
+const {
+  clearEmailDomainCache,
+  normalizeAndValidateEmailSyntax,
+  setEmailDnsResolverForTests,
+  verifyEmailDomainDeliverable,
+} = require("../dist/src/modules/auth/email-validation.helper.js");
 
 const { prisma } = require("../dist/src/config/prisma.js");
 const { AppError } = require("../dist/src/utils/app-error.js");
@@ -3022,4 +3028,264 @@ test("Express HTTP subscription routes enforce feature locks, RBAC, Razorpay ord
   });
   assert.equal(saManualAssign.status, 200);
   assert.equal(saManualAssign.body.data.effectivePlan, Plan.PRO);
+});
+
+test("Pre-OTP email syntax, DNS MX/fallback/Null MX, bounded timeout, caching, and Brevo quota protection", async (t) => {
+  clearEmailDomainCache();
+  setEmailDnsResolverForTests(null);
+
+  const prevBrevoKey = process.env.BREVO_API_KEY;
+  const prevFromAddr = process.env.EMAIL_FROM_ADDRESS;
+  const origFetch = globalThis.fetch;
+
+  process.env.BREVO_API_KEY = "brevo-test-email-guard";
+  process.env.EMAIL_FROM_ADDRESS = "noreply@nexora.test";
+
+  t.after(() => {
+    clearEmailDomainCache();
+    setEmailDnsResolverForTests(null);
+    globalThis.fetch = origFetch;
+    if (prevBrevoKey === undefined) delete process.env.BREVO_API_KEY;
+    else process.env.BREVO_API_KEY = prevBrevoKey;
+    if (prevFromAddr === undefined) delete process.env.EMAIL_FROM_ADDRESS;
+    else process.env.EMAIL_FROM_ADDRESS = prevFromAddr;
+  });
+
+  // 1. Strict syntax & normalization checks
+  const validSyntax = normalizeAndValidateEmailSyntax("  Admission.Team+2026@IIT.Edu  ");
+  assert.equal(validSyntax.valid, true);
+  assert.equal(validSyntax.normalized, "admission.team+2026@iit.edu");
+  assert.equal(validSyntax.asciiDomain, "iit.edu");
+
+  for (const invalidEmail of [
+    "",
+    "plainaddress",
+    "bad user@gmail.com",
+    "a..b@gmail.com",
+    ".leadingdot@gmail.com",
+    "trailingdot.@gmail.com",
+    "user@localhost",
+    "user@123.456",
+    "user@-badhost.com",
+    "user@domain..com",
+    `${"a".repeat(65)}@gmail.com`,
+    `a@${"b".repeat(250)}.com`,
+  ]) {
+    assert.equal(
+      normalizeAndValidateEmailSyntax(invalidEmail).valid,
+      false,
+      `Expected malformed email to be rejected: ${invalidEmail}`
+    );
+  }
+
+  // 2. Direct API bypass attempts with invalid formats never invoke DNS or Brevo
+  let dnsLookups = 0;
+  let brevoCalls = 0;
+  let otpDbWrites = 0;
+
+  globalThis.fetch = async () => {
+    brevoCalls += 1;
+    return { ok: true, status: 201, json: async () => ({ messageId: "should-not-send" }) };
+  };
+
+  setEmailDnsResolverForTests({
+    resolveMx: async (domain) => {
+      dnsLookups += 1;
+      if (domain === "gmail.com" || domain === "outlook.com" || domain === "university.edu") {
+        return [{ exchange: `mx.${domain}`, priority: 10 }];
+      }
+      if (domain === "nullmx.example") {
+        return [{ exchange: ".", priority: 0 }];
+      }
+      if (domain === "empty-mx.example") {
+        return [{ exchange: "", priority: 0 }];
+      }
+      if (domain === "fallback-only.example") {
+        const err = new Error("No MX");
+        err.code = "ENODATA";
+        throw err;
+      }
+      if (domain === "missing-domain.invalid") {
+        const err = new Error("NXDOMAIN");
+        err.code = "ENOTFOUND";
+        throw err;
+      }
+      if (domain === "temp-timeout.example") {
+        const err = new Error("DNS Timeout");
+        err.code = "ETIMEOUT";
+        throw err;
+      }
+      const err = new Error("Servfail");
+      err.code = "ESERVFAIL";
+      throw err;
+    },
+    resolve4: async (domain) => {
+      if (domain === "fallback-only.example") return ["203.0.113.10"];
+      const err = new Error("No A");
+      err.code = "ENODATA";
+      throw err;
+    },
+    resolve6: async () => {
+      const err = new Error("No AAAA");
+      err.code = "ENODATA";
+      throw err;
+    },
+  });
+
+  stub(t, prisma.user, "findUnique", async () => null);
+  stub(t, prisma.emailOtp, "create", async () => {
+    otpDbWrites += 1;
+    return { id: "otp-should-not-exist" };
+  });
+  stub(t, prisma, "$transaction", async (cb) =>
+    cb({
+      emailOtp: {
+        findFirst: async () => null,
+        updateMany: async () => ({ count: 0 }),
+        create: async () => {
+          otpDbWrites += 1;
+          return { id: "otp-created" };
+        },
+      },
+    })
+  );
+
+  const testIpHeaders = { "x-forwarded-for": "198.51.100.42" };
+
+  for (const endpoint of ["/api/auth/register/request-otp", "/api/auth/register"]) {
+    const res = await invokeApp({
+      method: "POST",
+      url: endpoint,
+      headers: testIpHeaders,
+      body: {
+        organizationName: "Bad Email Institute",
+        name: "Tester",
+        email: "user@localhost",
+        password: "StrongPassword!2026",
+        confirmPassword: "StrongPassword!2026",
+      },
+    });
+    assert.equal(res.status, 400);
+  }
+  const badForgot = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    headers: testIpHeaders,
+    body: { email: "bad..email@gmail.com" },
+  });
+  assert.equal(badForgot.status, 400);
+  assert.equal(dnsLookups, 0);
+  assert.equal(brevoCalls, 0);
+  assert.equal(otpDbWrites, 0);
+
+  // 3. Nonexistent domain and Null MX domains reject 400 without OTP write or Brevo call
+  for (const badDomainEmail of [
+    "user@missing-domain.invalid",
+    "user@nullmx.example",
+    "user@empty-mx.example",
+  ]) {
+    const res = await invokeApp({
+      method: "POST",
+      url: "/api/auth/register/request-otp",
+      headers: testIpHeaders,
+      body: {
+        organizationName: "Valid Institute",
+        name: "Tester",
+        email: badDomainEmail,
+        password: "StrongPassword!2026",
+        confirmPassword: "StrongPassword!2026",
+      },
+    });
+    assert.equal(res.status, 400, `Expected 400 for ${badDomainEmail}`);
+  }
+  assert.equal(otpDbWrites, 0);
+  assert.equal(brevoCalls, 0);
+
+  // Domain result is cached on repeated check without firing extra DNS query
+  const lookupsBeforeCachedMiss = dnsLookups;
+  await assert.rejects(verifyEmailDomainDeliverable("another@missing-domain.invalid"));
+  assert.equal(dnsLookups, lookupsBeforeCachedMiss);
+
+  // 4. Valid MX domains + A/AAAA fallback + transient DNS timeouts/slow DNS succeed cleanly
+  const validDomain = await verifyEmailDomainDeliverable("  Student@University.EDU  ");
+  assert.equal(validDomain, "student@university.edu");
+  const lookupsAfterValid = dnsLookups;
+  await verifyEmailDomainDeliverable("staff@university.edu");
+  assert.equal(dnsLookups, lookupsAfterValid); // Cache hit!
+
+  const fallbackRes = await verifyEmailDomainDeliverable("contact@fallback-only.example");
+  assert.equal(fallbackRes, "contact@fallback-only.example");
+
+  const tempFailRes = await verifyEmailDomainDeliverable("admin@temp-timeout.example");
+  assert.equal(tempFailRes, "admin@temp-timeout.example");
+
+  // Slow DNS lookup bounded cleanly by timeoutMs without rejecting legitimate user
+  clearEmailDomainCache();
+  const slowDnsResult = await verifyEmailDomainDeliverable("admin@slow-dns.example", {
+    timeoutMs: 25,
+    resolver: {
+      resolveMx: () => new Promise(() => {}),
+      resolve4: async () => [],
+      resolve6: async () => [],
+    },
+  });
+  assert.equal(slowDnsResult, "admin@slow-dns.example");
+
+  // 5. Valid registration OTP request reaches Brevo & trims/normalizes email
+  const okRegRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/register/request-otp",
+    headers: { "x-forwarded-for": "198.51.100.43" },
+    body: {
+      organizationName: "Valid Gmail College",
+      name: "Admit Admin",
+      email: "  Valid.Admin@Gmail.COM  ",
+      password: "StrongPassword!2026",
+      confirmPassword: "StrongPassword!2026",
+    },
+  });
+  assert.equal(okRegRes.status, 200);
+  assert.equal(okRegRes.body.data.email, "valid.admin@gmail.com");
+  assert.equal(otpDbWrites, 1);
+  assert.equal(brevoCalls, 1);
+
+  // 6. Rate limiter runs before DNS lookups
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "development";
+  try {
+    clearEmailDomainCache();
+    const rateIpHeaders = { "x-forwarded-for": "198.51.100.99" };
+    for (let i = 0; i < 12; i += 1) {
+      await invokeApp({
+        method: "POST",
+        url: "/api/auth/register/request-otp",
+        headers: rateIpHeaders,
+        body: {
+          organizationName: "Rate Check College",
+          name: "Tester",
+          email: `rate-${i}@missing-domain.invalid`,
+          password: "StrongPassword!2026",
+          confirmPassword: "StrongPassword!2026",
+        },
+      });
+    }
+    const lookupsBeforeRateBlock = dnsLookups;
+    const rateLimited = await invokeApp({
+      method: "POST",
+      url: "/api/auth/register/request-otp",
+      headers: rateIpHeaders,
+      body: {
+        organizationName: "Rate Check College",
+        name: "Tester",
+        email: "uncached-domain-rate@another-missing.invalid",
+        password: "StrongPassword!2026",
+        confirmPassword: "StrongPassword!2026",
+      },
+    });
+    assert.equal(rateLimited.status, 429);
+    assert.equal(dnsLookups, lookupsBeforeRateBlock);
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+  }
 });

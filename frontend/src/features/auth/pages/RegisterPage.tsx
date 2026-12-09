@@ -37,6 +37,7 @@ export default function RegisterPage() {
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerFormSchema),
+    mode: "onTouched",
     defaultValues: {
       organizationName: "",
       name: "",
@@ -186,7 +187,7 @@ export default function RegisterPage() {
                 </p>
               </div>
 
-              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
                 <div>
                   <label className="text-sm font-medium">
                     Organization Name

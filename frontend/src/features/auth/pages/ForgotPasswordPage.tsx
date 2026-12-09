@@ -32,6 +32,7 @@ export default function ForgotPasswordPage() {
     formState: { errors, isSubmitting },
   } = useForm<ForgotPasswordEmailFormData>({
     resolver: zodResolver(forgotPasswordEmailSchema),
+    mode: "onTouched",
     defaultValues: { email: "" },
   });
 
@@ -142,7 +143,11 @@ export default function ForgotPasswordPage() {
                 </p>
               </div>
 
-              <form onSubmit={handleSubmit(onSubmitEmail)} className="space-y-4">
+              <form
+                onSubmit={handleSubmit(onSubmitEmail)}
+                noValidate
+                className="space-y-4"
+              >
                 <div>
                   <label className="text-sm font-medium">Registered Email</label>
                   <Input
