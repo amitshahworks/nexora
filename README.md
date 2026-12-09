@@ -97,18 +97,21 @@ The architecture is designed to be scalable, secure, and AI-ready for future aut
 - **Automation Engine:** DB-backed `AutomationRule` and `AutomationExecution` workflows triggered on CRM events with duplicate prevention
 - **WhatsApp Communication:** Encrypted provider storage (`MOCK`, `META`, `TWILIO`) with Meta Cloud API delivery and signed webhook status updates (`X-Hub-Signature-256`)
 - **AI Admission Calling & Voice Webhooks:** Gemini-powered (`gemini-3.5-flash-lite`) call plans, two-way spoken `<Gather input="speech">` TwiML loop, transcript persistence, AI summary, call outcome, `LeadActivity`, and automatic `FollowUp` creation
-- **Organization Plans & Super Admin Dashboards:** Multi-tenant organization management (`FREE`, `PRO`, `ENTERPRISE`) and platform analytics
+- **Organization Plans, Feature Enforcement & SaaS Billing:** Centralized `FREE` (₹0/mo, 50 leads, 2 active team members), `PRO` (₹1,499/mo, 2,000 leads, 10 active members), and `ENTERPRISE` (₹4,999/mo, unlimited/custom quotas) catalog, transactional `SELECT ... FOR UPDATE` seat/lead enforcement, safe expiry downgrades preserving existing data, public Pricing (`/pricing`), Admin Billing (`/billing`), Razorpay Orders API integration (disabled in production until PAN/live onboarding), and Super Admin manual/complimentary subscription management with audit history
+- **Pre-OTP Email Validation, Google OAuth & Password Recovery:** Strict frontend & backend syntax/length/domain validation plus bounded Node.js DNS MX lookup (with RFC 7505 Null MX rejection, A/AAAA fallback, caching, and graceful transient DNS handling) before issuing OTPs via Brevo HTTPS API; Google OIDC verification (`GOOGLE_CLIENT_ID`) with password-verified linking for existing privileged/unverified accounts; enumeration-safe password recovery with single-use tokens and Change Password support
 
 ---
 
 ## Security
 
-- JWT Authentication
-- Refresh Tokens
-- Password hashing (bcrypt)
-- Role-Based Access Control (RBAC)
-- Tenant isolation
-- Request validation using Zod
+- JWT Authentication & Refresh Token Rotation with Logout Revocation
+- Password hashing (bcrypt) & atomic single-use email OTPs (keyed HMAC hashing, 10m expiry, 60s cooldown, max 5 attempts)
+- Pre-OTP email format and bounded DNS MX / Null MX verification protecting Brevo quota
+- Google OIDC RS256 JWKS verification + password-gated linking for privileged/unverified accounts
+- Legacy unverified account protection (`requiresEmailVerification` policy, password reset denial for unverified legacy and `SUPER_ADMIN` accounts)
+- Role-Based Access Control (`SUPER_ADMIN`, `ADMIN`, `COUNSELOR`, `VIEWER`) & strict tenant isolation
+- Concurrency-safe plan quota locking (`SELECT ... FOR UPDATE`) & production Razorpay test-mode activation guard (`RAZORPAY_ALLOW_TEST_SUBSCRIPTION_ACTIVATION=false`)
+- Request validation using Zod & route rate limiting (`express-rate-limit`)
 
 ---
 
@@ -275,12 +278,29 @@ GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.5-flash-lite
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-4o-mini
+
+# Google OAuth & Brevo Email OTP
+GOOGLE_CLIENT_ID=
+OTP_HASH_SECRET=
+BREVO_API_KEY=
+EMAIL_FROM_ADDRESS=
+EMAIL_FROM_NAME=NEXORA CRM
+
+# SaaS Subscriptions & Razorpay Billing (optional; online checkout disabled when unset)
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
+RAZORPAY_ALLOW_TEST_SUBSCRIPTION_ACTIVATION=false
+NEXORA_PLAN_CATALOG_JSON=
 ```
 
 Frontend (`frontend/.env`):
 
 ```bash
 VITE_API_URL=
+VITE_API_ORIGIN=
+VITE_GOOGLE_CLIENT_ID=
+VITE_RAZORPAY_KEY_ID=
 ```
 
 ---
@@ -309,28 +329,34 @@ NEXORA is finalized and frozen as a **₹0-budget release**, distinguishing veri
 ## 1. Implemented & Live-Verified Functionality
 
 - **Core CRM, Auth, RBAC & Multi-Tenant Isolation:** Verified in production across `SUPER_ADMIN`, `ADMIN`, `COUNSELOR`, and `VIEWER` roles (login, token rotation, logout revocation, lead/follow-up/document/payment/organization isolation).
+- **Pre-OTP Email Validation, Auth Enhancement & Google OAuth:**
+  - Verified live on Render & Vercel: malformed emails (`user@localhost`, `bad..email@gmail.com`, numeric TLD, internal spaces) and confirmed nonexistent domains (`ENOTFOUND` -> `400 INVALID_EMAIL_DOMAIN`) are rejected before OTP DB creation or Brevo API calls; enumeration-safe `/auth/forgot-password` and `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` configuration confirmed live.
+- **SaaS Subscriptions, Entitlements & Billing:**
+  - Public `/pricing` and Admin `/billing` pages deployed; backend `FREE` plan feature locks (`403 FEATURE_NOT_AVAILABLE`) and active seat limit locks (`403 PLAN_LIMIT_REACHED`) verified live on Render, while online Razorpay checkout displays `"Online subscription payments are currently unavailable"` and fails closed (`503 PAYMENT_GATEWAY_NOT_CONFIGURED`) until gateway onboarding is completed.
+  - All 21 Prisma migrations applied cleanly on Neon PostgreSQL with zero loss across existing organizations, users, and CRM records.
 - **Meta WhatsApp Cloud API (`META` Provider — Frozen):**
   - Long-term Meta System User token stored encrypted in Neon PostgreSQL and authenticated against Meta Graph API `v21.0`.
   - Live free-tier sandbox outbound delivery verified (`200`, `wamid` reference saved in `CommunicationLog`), signed `X-Hub-Signature-256` webhook status updates verified end-to-end (`SENT` -> `DELIVERED` -> `READ`), and `Delivered` status + provider details confirmed on the live frontend.
 - **Gemini AI Generation (`gemini-3.5-flash-lite` Free Tier):** Verified live on Render generating real non-simulated AI call plans/greetings (`aiProvider: "GEMINI"`, `aiSimulated: false`).
 
-## 2. Implemented & Verified in Automated Tests (Unverified Live Over PSTN)
+## 2. Implemented & Verified in Automated Tests (Unverified Live Over PSTN / Inbox / Live Checkout)
 
-- **Two-Way AI Voice Call Flow (`Twilio` + `Gemini`):** Custom outbound `Calls.json` parameters, signed `?logId&sig` and native `X-Twilio-Signature` webhook auth, `<Gather input="speech" speechTimeout="auto" language="en-IN">`, `3200ms` AI turn timeout cap (under Twilio Trial's 5-second fetch timeout), `<Hangup/>`, transcript persistence, AI summary, call outcome, `LeadActivity`, automatic `FollowUp` creation, numeric Twilio error capture, and opt-in trial template URL detection.
-  - Verified in isolated Express/service tests (`61/61` backend unit tests passing) and live Render public webhook endpoint auth probes (`401`/`403` fail-closed without JWT), **not** verified on a live PSTN audio call due to external trial restrictions below.
+- **Two-Way AI Voice Call Flow (`Twilio` + `Gemini`):** Custom outbound `Calls.json` parameters, signed `?logId&sig` and native `X-Twilio-Signature` webhook auth, `<Gather input="speech" speechTimeout="auto" language="en-IN">`, `3200ms` AI turn timeout cap (under Twilio Trial's 5-second fetch timeout), `<Hangup/>`, transcript persistence, AI summary, call outcome, `LeadActivity`, automatic `FollowUp` creation, numeric Twilio error capture, and opt-in trial template URL detection. Verified in automated unit/PostgreSQL integration tests and live webhook auth probes (`401`/`403` fail-closed without JWT), **not** verified over live PSTN audio due to Twilio trial restrictions.
+- **Interactive Brevo Inbox Delivery, Live Google Sign-In Popup & Razorpay Orders Checkout:** Protocol flows, HMAC signatures, webhook idempotency (`P2002`), production `TEST`-mode activation block (`TEST_MODE_BLOCKED_IN_PRODUCTION`), `SELECT ... FOR UPDATE` concurrent quota locking, and safe expiry downgrades verified in automated unit tests and isolated local PostgreSQL 18 tests; live Brevo inbox/Google OAuth clicks avoided during automated checks to preserve zero unintended sends, and Razorpay checkout postponed pending PAN verification.
 
-## 3. Blocked by External Provider Restrictions (Strict ₹0 Policy)
+## 3. Blocked / Postponed by External Provider Restrictions (Strict ₹0 Policy)
 
-- **Custom Outbound AI Calls via Twilio Free Trial:** Per official Twilio Trial documentation (`POST /Calls.json`), pre-upgrade free-units trial accounts allow only `to`, 4 pre-defined `https://webhooks.twilio.com/v1/Voice/Template/...` URLs, and optional `statusCallback`. Custom outbound webhook URLs (`/api/communications/voice/twiml`), inline `Twiml`, `Method`, `StatusCallbackMethod`, and `StatusCallbackEvent` are rejected by Twilio with HTTP `400` (`"Invalid or disallowed parameters provided - trial accounts have limited parameter access, upgrade your account to unlock full functionality"`) until upgrading to a paid account.
+- **Custom Outbound AI Calls via Twilio Free Trial:** Per official Twilio Trial documentation (`POST /Calls.json`), pre-upgrade free-units trial accounts allow only `to`, 4 pre-defined `https://webhooks.twilio.com/v1/Voice/Template/...` URLs, and optional `statusCallback`. Custom outbound webhook URLs (`/api/communications/voice/twiml`), inline `Twiml`, `Method`, `StatusCallbackMethod`, and `StatusCallbackEvent` are rejected by Twilio with HTTP `400` until upgrading to a paid account.
 - **Inbound Custom TwiML Calling from India:** Although Twilio Console *Try out Voice -> Inbound -> Custom* permits custom TwiML webhooks, the assigned Twilio trial number is a US (`+1`) number; dialing it from an Indian SIM incurs carrier ISD charges, so live inbound audio was skipped to honor the `₹0` constraint.
-- **Unlocking Full Outbound AI Calling Later:** Upgrade the existing Twilio account to Pay-As-You-Go and ensure `TWILIO_VOICE_TWIML_URL` is unset so NEXORA's preserved custom outbound two-way TwiML flow runs automatically.
+- **Online Subscription Checkout (Razorpay):** Postponed pending PAN onboarding; online checkout remains safely disabled in production (`503 PAYMENT_GATEWAY_NOT_CONFIGURED`, `RAZORPAY_ALLOW_TEST_SUBSCRIPTION_ACTIVATION=false`). Recurring Subscriptions API e-mandates additionally require KYC-verified live billing activation.
 
-## 4. Verification Results (Run on Current Release)
+## 4. Verification Results
 
-- `cd backend && npm test` (`prisma generate && tsc` + unit tests): **61 / 61 passed** (`0` failed, `0` skipped).
-- `cd backend && npm run test:postgres:safety`: **13 / 13 passed** (`0` failed, `0` skipped).
+- `cd backend && npm test` (`prisma generate && tsc` + unit tests): **67 / 67 passed** (`0` failed, `0` skipped).
+- `cd backend && npm run test:postgres:safety`: **13 / 13 passed** (`0` failed, 0 skipped).
+- Isolated PostgreSQL 18 migration + integration suite (`21/21` migrations + legacy upgrade compatibility + concurrency/billing tests): **5 / 5 passed** (verified on commit `e086d45` architecture prior to pure email-validation additions).
 - `cd frontend && npm run build` (`tsc -b && vite build`): **Passed**.
-- `cd frontend && npm run lint` (`eslint .`): **Passed**.
+- `cd frontend && npm run lint` (`eslint .`): **Passed** (`0` errors, `0` warnings).
 
 ---
 
