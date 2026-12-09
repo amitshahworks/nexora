@@ -1083,10 +1083,9 @@ test("Gemini preflight diagnostic logs only safe error fields once for the confi
   stub(t, globalThis, "fetch", async (url) => {
     assert.equal(new URL(url).hostname, "generativelanguage.googleapis.com");
     return Response.json({ error: {
-      status: "INVALID_ARGUMENT",
-      message: `Fixture private note, Fixture Private Lead, ${fixtureKey}`,
+      status: "FAILED_PRECONDITION",
+      message: `User location is not supported for the API use. Fixture private note, Fixture Private Lead, ${fixtureKey}`,
       details: [
-        { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID", metadata: { key: fixtureKey } },
         { "@type": "type.googleapis.com/google.rpc.BadRequest", fieldViolations: [
           { field: "generation_config.response_mime_type", description: fixtureKey },
           { field: "contents[0].parts[0].text", description: "Fixture private note" },
@@ -1115,7 +1114,7 @@ test("Gemini preflight diagnostic logs only safe error fields once for the confi
   assert.deepEqual(diagnostics, [["Gemini preflight diagnostic", {
     model: "gemini-3.5-flash-lite",
     httpStatus: 400,
-    reason: "API_KEY_INVALID",
+    reason: "LOCATION_NOT_SUPPORTED",
     rejectedFields: ["generation_config.response_mime_type", "contents[0].parts[0].text"],
   }]]);
 });

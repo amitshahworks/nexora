@@ -177,7 +177,7 @@ const geminiRequestFields = new Set([
 ]);
 
 type GeminiErrorBody = {
-  error?: { status?: unknown; details?: Array<{
+  error?: { status?: unknown; message?: unknown; details?: Array<{
     "@type"?: string;
     reason?: unknown;
     fieldViolations?: Array<{ field?: unknown }>;
@@ -193,6 +193,18 @@ async function logGeminiPreflight(response: Response, model: string, key: string
     typeof value === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(value) && !value.includes(key)
       ? value
       : null;
+  let reasonCode = safeReason(reason) ?? safeReason(error?.status);
+  if (reasonCode === "FAILED_PRECONDITION" && typeof error?.message === "string") {
+    // Match known explanations, while keeping Google's raw message out of logs.
+    const message = error.message.toLowerCase();
+    if (message.includes("user location is not supported for the api use")) {
+      reasonCode = "LOCATION_NOT_SUPPORTED";
+    } else if (message.includes("free tier is not available in your country")) {
+      reasonCode = "FREE_TIER_REGION_UNAVAILABLE";
+    } else if (message.includes("free tier is not available for this project")) {
+      reasonCode = "FREE_TIER_PROJECT_UNAVAILABLE";
+    }
+  }
   const rejectedFields = details.flatMap((item) => {
     if (item?.["@type"] !== "type.googleapis.com/google.rpc.BadRequest" || !Array.isArray(item.fieldViolations)) {
       return [];
@@ -209,7 +221,7 @@ async function logGeminiPreflight(response: Response, model: string, key: string
       ? model
       : "[redacted]",
     httpStatus: response.status,
-    reason: safeReason(reason) ?? safeReason(error?.status),
+    reason: reasonCode,
     rejectedFields: [...new Set(rejectedFields)].slice(0, 10),
   });
 }
