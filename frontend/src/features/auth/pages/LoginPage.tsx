@@ -75,15 +75,6 @@ export default function LoginPage() {
     return <Navigate to="/" replace />;
   }
 
-  const useDemoAccount = () => {
-    setValue("email", DEMO_EMAIL, { shouldValidate: true, shouldDirty: true });
-    setValue("password", DEMO_PASSWORD, {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
-    clearErrors();
-  };
-
   async function handleGoogleCredential(idToken: string) {
     setGooglePending(true);
     try {
@@ -264,47 +255,6 @@ export default function LoginPage() {
             disabled={isSubmitting || googlePending}
             onCredential={handleGoogleCredential}
           />
-
-          {HAS_DEMO_ACCOUNT && (
-            <>
-              <div className="my-6 flex items-center gap-3">
-                <div className="h-px flex-1 bg-border" />
-
-                <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Demo Access
-                </span>
-
-                <div className="h-px flex-1 bg-border" />
-              </div>
-
-              <div className="rounded-xl border border-dashed bg-muted/30 p-4">
-                <div className="space-y-1">
-                  <h3 className="font-semibold">Try NEXORA instantly</h3>
-
-                  <p className="text-sm text-muted-foreground">
-                    {isDemoMode
-                      ? "Demo credentials are prefilled above. Click Sign In to explore."
-                      : "Use the configured demo account to explore the application."}
-                  </p>
-                </div>
-
-                <div className="mt-4 space-y-2 rounded-lg bg-background p-3 text-sm">
-                  <p className="break-all">
-                    <span className="font-medium">Email:</span> {DEMO_EMAIL}
-                  </p>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="mt-4 w-full"
-                  onClick={useDemoAccount}
-                >
-                  Use Demo Account
-                </Button>
-              </div>
-            </>
-          )}
 
           <p className="mt-6 text-center text-sm text-muted-foreground">
             New organization?{" "}
