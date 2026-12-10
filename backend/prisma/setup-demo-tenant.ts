@@ -32,7 +32,9 @@ export const DEMO_ORG_NAME = "Nexora Demo University";
 export const SYNTHETIC_COUNSELOR_EMAIL = "counselor.synthetic@demo.nexora.invalid";
 
 export function resolveDemoEmail(): string {
-  return process.env.DEMO_USER_EMAIL?.trim().toLowerCase() || "demo@nexora.ai";
+  return (
+    process.env.DEMO_USER_EMAIL?.trim().toLowerCase() || "demo@nexora-demo.ai"
+  );
 }
 
 export function resolveDemoPassword(): string {

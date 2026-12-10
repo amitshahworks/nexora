@@ -1,7 +1,11 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { AppError } from "../../utils/app-error";
 
-const DEFAULT_DEMO_USER_EMAIL = "demo@nexora.ai";
+const DEFAULT_DEMO_USER_EMAIL = "demo@nexora-demo.ai";
+const PROTECTED_DEMO_USER_EMAILS = [
+  "demo@nexora-demo.ai",
+  "demo@nexora.ai",
+] as const;
 const DEMO_SESSION_PREFIX = "demo-sessions:v1:";
 const MAX_DEMO_REFRESH_SESSIONS = 50;
 
@@ -11,7 +15,7 @@ export interface DemoRefreshSessionEntry {
 }
 
 /**
- * Returns the normalized email address of the restricted public demo user.
+ * Returns the primary configured demo user email address.
  */
 export function getDemoUserEmail(): string {
   return (
@@ -21,18 +25,40 @@ export function getDemoUserEmail(): string {
 }
 
 /**
- * Returns true when the given email matches the configured public demo account.
+ * Returns all normalized email addresses protected as public demo accounts.
+ * Always preserves protections for both demo@nexora-demo.ai and legacy demo@nexora.ai.
+ */
+export function getProtectedDemoUserEmails(): Set<string> {
+  const emails = new Set<string>(PROTECTED_DEMO_USER_EMAILS);
+  const configuredSingle = process.env.DEMO_USER_EMAIL?.trim().toLowerCase();
+  if (configuredSingle) {
+    emails.add(configuredSingle);
+  }
+  const configuredList = process.env.DEMO_USER_EMAILS;
+  if (configuredList) {
+    for (const entry of configuredList.split(",")) {
+      const normalized = entry.trim().toLowerCase();
+      if (normalized) {
+        emails.add(normalized);
+      }
+    }
+  }
+  return emails;
+}
+
+/**
+ * Returns true when the given email matches any protected public demo account.
  */
 export function isDemoAccountEmail(email: string | null | undefined): boolean {
   if (!email) {
     return false;
   }
 
-  return email.trim().toLowerCase() === getDemoUserEmail();
+  return getProtectedDemoUserEmails().has(email.trim().toLowerCase());
 }
 
 /**
- * Throws a 403 AppError when a restricted mutation is attempted by the public demo account.
+ * Throws a 403 AppError when a restricted mutation is attempted by a public demo account.
  */
 export function assertNotDemoAccount(
   email: string | null | undefined,

@@ -625,11 +625,63 @@ test("Demo provisioning script refuses to repurpose existing non-demo accounts o
 
   // 5. Succeeds cleanly on fresh isolated Nexora Demo University tenant
   const result = await provisionDemoTenant(buildMockPrisma(), {
-    demoEmail: "demo@nexora.ai",
+    demoEmail: "demo@nexora-demo.ai",
     demoPassword: "PublicDemo!2026",
   });
   assert.equal(result.organization.slug, DEMO_ORG_SLUG);
   assert.equal(result.demoUser.role, Role.VIEWER);
-  assert.equal(result.demoUser.email, "demo@nexora.ai");
+  assert.equal(result.demoUser.email, "demo@nexora-demo.ai");
+});
+
+test("Setting DEMO_USER_EMAIL to demo@nexora-demo.ai protects both demo@nexora-demo.ai and existing demo@nexora.ai", async (t) => {
+  setJwtEnv(t);
+  const prevDemoEmail = process.env.DEMO_USER_EMAIL;
+  process.env.DEMO_USER_EMAIL = "demo@nexora-demo.ai";
+  t.after(() => {
+    if (prevDemoEmail === undefined) delete process.env.DEMO_USER_EMAIL;
+    else process.env.DEMO_USER_EMAIL = prevDemoEmail;
+  });
+
+  const newDemo = makeDemoUserRecord({
+    id: "new-demo-id",
+    email: "demo@nexora-demo.ai",
+  });
+  const legacyDemo = makeDemoUserRecord({
+    id: "legacy-demo-id",
+    email: "demo@nexora.ai",
+    organizationId: "nexora-university-id",
+  });
+
+  stub(t, prisma.user, "findUnique", async (args) => {
+    if (args.where?.id === newDemo.id) return newDemo;
+    if (args.where?.id === legacyDemo.id) return legacyDemo;
+    return null;
+  });
+
+  for (const account of [newDemo, legacyDemo]) {
+    const token = generateAccessToken({
+      userId: account.id,
+      organizationId: account.organizationId,
+      role: Role.VIEWER,
+    });
+    const pwRes = await invokeApp({
+      method: "POST",
+      url: "/api/auth/change-password",
+      headers: { authorization: `Bearer ${token}` },
+      body: {
+        currentPassword: "OldPassword!123",
+        newPassword: "NewPassword!999",
+        confirmPassword: "NewPassword!999",
+      },
+    });
+    assert.equal(pwRes.status, 403, `Expected 403 change-password for ${account.email}`);
+
+    const notifRes = await invokeApp({
+      method: "PATCH",
+      url: "/api/notifications/read-all",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(notifRes.status, 403, `Expected 403 notification mutation for ${account.email}`);
+  }
 });
 
