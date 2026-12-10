@@ -57,14 +57,21 @@ import { queryClient } from "@/services/queryClient";
 import { useAuthStore } from "@/store/auth.store";
 import { getApiErrorMessage } from "@/utils/apiError";
 
+const DEMO_EMAIL =
+  import.meta.env.VITE_DEMO_EMAIL?.trim().toLowerCase() ?? "";
+
 export default function SettingsPage() {
   const navigate = useNavigate();
   const rqClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
+  const refreshToken = useAuthStore((state) => state.refreshToken);
   const logout = useAuthStore((state) => state.logout);
 
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isAdmin = user?.role === "ADMIN";
+  const isDemoUser = Boolean(
+    DEMO_EMAIL && user?.email?.trim().toLowerCase() === DEMO_EMAIL
+  );
 
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     typeof document !== "undefined" &&
@@ -221,7 +228,7 @@ export default function SettingsPage() {
 
   async function handleLogout() {
     try {
-      await AuthService.logout();
+      await AuthService.logout(refreshToken);
     } catch {
       // Clear local session even if server token expired.
     } finally {
@@ -522,6 +529,12 @@ export default function SettingsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            {isDemoUser ? (
+              <div className="rounded-2xl border border-dashed border-border/70 bg-muted/20 p-4 text-sm text-muted-foreground sm:p-5">
+                Password changes and Google account linking are disabled for the
+                public demo account.
+              </div>
+            ) : (
             <form
               onSubmit={handleChangePasswordSubmit}
               className="space-y-4 rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5"
@@ -609,6 +622,7 @@ export default function SettingsPage() {
                 </Button>
               )}
             </form>
+            )}
 
             <div className="flex flex-col gap-4 rounded-2xl border border-destructive/15 bg-destructive/5 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>

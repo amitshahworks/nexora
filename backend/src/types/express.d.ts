@@ -7,6 +7,7 @@ declare global {
         userId: string;
         organizationId: string | null;
         role: Role;
+        email?: string;
       };
     }
   }

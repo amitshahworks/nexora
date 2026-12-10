@@ -153,7 +153,10 @@ export class AuthService {
     return response.data.data;
   }
 
-  static async logout() {
-    await api.post("/auth/logout");
+  static async logout(refreshToken?: string | null) {
+    await api.post(
+      "/auth/logout",
+      refreshToken ? { refreshToken } : undefined
+    );
   }
 }

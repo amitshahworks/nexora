@@ -46,6 +46,11 @@ export default function UserDropdown({
       (state) => state.user
     );
 
+  const refreshToken =
+    useAuthStore(
+      (state) => state.refreshToken
+    );
+
   const logout =
     useAuthStore(
       (state) => state.logout
@@ -70,7 +75,7 @@ export default function UserDropdown({
 
   const handleLogout = async () => {
     try {
-      await AuthService.logout();
+      await AuthService.logout(refreshToken);
     } catch {
       // Clear local session even if the server token already expired.
     } finally {

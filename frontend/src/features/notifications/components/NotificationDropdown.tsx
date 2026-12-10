@@ -6,15 +6,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useAuthStore } from "@/store/auth.store";
 import { useNotifications } from "../hooks/useNotifications";
 import NotificationItem from "./NotificationItem";
 import { useMarkAsRead } from "../hooks/useMarkAsRead";
 import { getNotificationTargetPath } from "../utils/notificationRoute";
 
+const DEMO_EMAIL =
+  import.meta.env.VITE_DEMO_EMAIL?.trim().toLowerCase() ?? "";
+
 export default function NotificationDropdown() {
   const { data, isLoading } = useNotifications();
   const markRead = useMarkAsRead();
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const isDemoUser = Boolean(
+    DEMO_EMAIL && user?.email?.trim().toLowerCase() === DEMO_EMAIL
+  );
 
   return (
     <DropdownMenuContent align="end" className="w-96 p-0">
@@ -36,9 +44,13 @@ export default function NotificationDropdown() {
               key={notification.id}
               compact
               notification={notification}
-              onRead={(id) => markRead.mutate(id)}
+              onRead={(id) => {
+                if (!isDemoUser) {
+                  markRead.mutate(id);
+                }
+              }}
               onClick={() => {
-                if (!notification.isRead) {
+                if (!isDemoUser && !notification.isRead) {
                   markRead.mutate(notification.id);
                 }
                 navigate(getNotificationTargetPath(notification));

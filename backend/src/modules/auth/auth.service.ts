@@ -12,6 +12,13 @@ import {
 } from "../../utils/jwt";
 import { generateSlug } from "../../utils/slug";
 import { AuthEmailService } from "./email.service";
+import {
+  appendDemoRefreshSession,
+  hasMatchingDemoRefreshSession,
+  isDemoAccountEmail,
+  removeDemoRefreshSession,
+  rotateDemoRefreshSession,
+} from "./demo-account.helper";
 import { verifyGoogleIdToken } from "./google-auth.helper";
 import { verifyEmailDomainDeliverable } from "./email-validation.helper";
 import {
@@ -119,11 +126,16 @@ export class AuthService {
     };
   }
 
-  private async issueSessionTokens(user: {
-    id: string;
-    organizationId: string | null;
-    role: Role;
-  }) {
+  private async issueSessionTokens(
+    user: {
+      id: string;
+      email?: string;
+      organizationId: string | null;
+      role: Role;
+      refreshToken?: string | null;
+    },
+    rotatedFromRefreshToken?: string
+  ) {
     const accessToken = generateAccessToken({
       userId: user.id,
       organizationId: user.organizationId,
@@ -132,6 +144,34 @@ export class AuthService {
     const refreshToken = generateRefreshToken({
       userId: user.id,
     });
+
+    if (isDemoAccountEmail(user.email)) {
+      const decodedRefresh = verifyRefreshToken(refreshToken);
+      const expiresAtMs = decodedRefresh.exp * 1000;
+      const nextStored = rotatedFromRefreshToken
+        ? rotateDemoRefreshSession(
+            user.refreshToken ?? null,
+            rotatedFromRefreshToken,
+            refreshToken,
+            expiresAtMs
+          )
+        : appendDemoRefreshSession(
+            user.refreshToken ?? null,
+            refreshToken,
+            expiresAtMs
+          );
+
+      if (rotatedFromRefreshToken && nextStored === null) {
+        throw new AppError("Invalid refresh token", 401);
+      }
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { refreshToken: nextStored },
+      });
+
+      return { accessToken, refreshToken };
+    }
 
     await prisma.user.update({
       where: { id: user.id },
@@ -457,6 +497,13 @@ export class AuthService {
     });
 
     if (byGoogleId) {
+      if (isDemoAccountEmail(byGoogleId.email)) {
+        throw new AppError(
+          "Google sign-in is disabled for the public demo account",
+          403
+        );
+      }
+
       if (byGoogleId.role === Role.SUPER_ADMIN) {
         throw new AppError(
           "Google sign-in is not permitted for platform Super Admin accounts",
@@ -501,6 +548,13 @@ export class AuthService {
     });
 
     if (existingByEmail) {
+      if (isDemoAccountEmail(existingByEmail.email)) {
+        throw new AppError(
+          "Google sign-in and account linking are disabled for the public demo account",
+          403
+        );
+      }
+
       if (existingByEmail.role === Role.SUPER_ADMIN) {
         throw new AppError(
           "Google account linking is not permitted for platform Super Admin accounts",
@@ -653,6 +707,13 @@ export class AuthService {
       throw new AppError("Invalid account credentials", 401);
     }
 
+    if (isDemoAccountEmail(user.email) || isDemoAccountEmail(identity.email)) {
+      throw new AppError(
+        "Google account linking is disabled for the public demo account",
+        403
+      );
+    }
+
     if (user.role === Role.SUPER_ADMIN) {
       throw new AppError(
         "Google account linking is not permitted for platform Super Admin accounts",
@@ -741,6 +802,7 @@ export class AuthService {
       !user ||
       !user.isActive ||
       user.role === Role.SUPER_ADMIN ||
+      isDemoAccountEmail(user.email) ||
       !user.emailVerified ||
       !user.organization?.isActive
     ) {
@@ -862,7 +924,12 @@ export class AuthService {
       where: { email },
       include: { organization: { select: { isActive: true } } },
     });
-    if (!user || user.role === Role.SUPER_ADMIN || !user.emailVerified) {
+    if (
+      !user ||
+      user.role === Role.SUPER_ADMIN ||
+      isDemoAccountEmail(user.email) ||
+      !user.emailVerified
+    ) {
       throw new AppError("Invalid or expired verification code", 400);
     }
     this.assertAccountActive(user);
@@ -933,6 +1000,7 @@ export class AuthService {
 
     if (
       session.user.role === Role.SUPER_ADMIN ||
+      isDemoAccountEmail(session.user.email) ||
       !session.user.emailVerified
     ) {
       throw new AppError("Reset token is invalid or has expired", 400);
@@ -995,6 +1063,13 @@ export class AuthService {
       throw new AppError("User not found", 404);
     }
 
+    if (isDemoAccountEmail(user.email)) {
+      throw new AppError(
+        "Password changes are disabled for the public demo account",
+        403
+      );
+    }
+
     this.assertAccountActive(user);
 
     if (user.password) {
@@ -1049,14 +1124,18 @@ export class AuthService {
       throw new AppError("User not found", 404);
     }
 
-    if (!this.refreshTokensMatch(user.refreshToken, refreshToken)) {
+    const tokenValid = isDemoAccountEmail(user.email)
+      ? hasMatchingDemoRefreshSession(user.refreshToken, refreshToken)
+      : this.refreshTokensMatch(user.refreshToken, refreshToken);
+
+    if (!tokenValid) {
       throw new AppError("Invalid refresh token", 401);
     }
 
     this.assertAccountActive(user);
 
     const { accessToken, refreshToken: newRefreshToken } =
-      await this.issueSessionTokens(user);
+      await this.issueSessionTokens(user, refreshToken);
 
     return {
       accessToken,
@@ -1064,11 +1143,39 @@ export class AuthService {
     };
   }
 
-  async logout(userId: string): Promise<LogoutResponse> {
-    await prisma.user.update({
+  async logout(
+    userId: string,
+    incomingRefreshToken?: string
+  ): Promise<LogoutResponse> {
+    const user = await prisma.user.findUnique({
       where: { id: userId },
-      data: { refreshToken: null },
+      select: { id: true, email: true, refreshToken: true },
     });
+
+    if (user && isDemoAccountEmail(user.email)) {
+      if (incomingRefreshToken) {
+        const nextStored = removeDemoRefreshSession(
+          user.refreshToken,
+          incomingRefreshToken
+        );
+        if (nextStored !== user.refreshToken) {
+          await prisma.user.update({
+            where: { id: userId },
+            data: { refreshToken: nextStored },
+          });
+        }
+      }
+      return {
+        message: "Logged out successfully",
+      };
+    }
+
+    if (user) {
+      await prisma.user.update({
+        where: { id: userId },
+        data: { refreshToken: null },
+      });
+    }
 
     return {
       message: "Logged out successfully",

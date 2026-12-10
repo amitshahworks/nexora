@@ -1585,9 +1585,17 @@ function createSignedGoogleToken(privateKeyPem, payload, kid = "test-kid-1") {
 
 test("Registration Email OTP enforces Brevo fail-closed, keyed hashing, 60s cooldown, 5 attempts, expiry, and FREE org provisioning", async (t) => {
   setJwtEnv(t);
+  clearEmailDomainCache();
+  setEmailDnsResolverForTests({
+    resolveMx: async () => [{ exchange: "mx.alpha.edu", priority: 10 }],
+    resolve4: async () => [],
+    resolve6: async () => [],
+  });
   const bcrypt = require("bcrypt");
   const origFetch = globalThis.fetch;
   t.after(() => {
+    setEmailDnsResolverForTests(null);
+    clearEmailDomainCache();
     globalThis.fetch = origFetch;
     delete process.env.BREVO_API_KEY;
     delete process.env.EMAIL_FROM_ADDRESS;
@@ -2101,6 +2109,16 @@ test("Forgot password OTP, reset password session revocation, and change passwor
   setJwtEnv(t);
   clearGoogleJwksCache();
   clearConsumedGoogleJtiCache();
+  clearEmailDomainCache();
+  setEmailDnsResolverForTests({
+    resolveMx: async () => [{ exchange: "mx.college.edu", priority: 10 }],
+    resolve4: async () => [],
+    resolve6: async () => [],
+  });
+  t.after(() => {
+    setEmailDnsResolverForTests(null);
+    clearEmailDomainCache();
+  });
   const bcrypt = require("bcrypt");
 
   process.env.BREVO_API_KEY = "brevo-test-key";

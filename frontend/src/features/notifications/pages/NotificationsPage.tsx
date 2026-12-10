@@ -1,15 +1,23 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { useAuthStore } from "@/store/auth.store";
 import NotificationItem from "../components/NotificationItem";
 import { getNotificationTargetPath } from "../utils/notificationRoute";
 import { useMarkAllAsRead } from "../hooks/useMarkAllAsRead";
 import { useMarkAsRead } from "../hooks/useMarkAsRead";
 import { useNotifications } from "../hooks/useNotifications";
 
+const DEMO_EMAIL =
+  import.meta.env.VITE_DEMO_EMAIL?.trim().toLowerCase() ?? "";
+
 export default function NotificationsPage() {
   const [page, setPage] = useState(1);
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const isDemoUser = Boolean(
+    DEMO_EMAIL && user?.email?.trim().toLowerCase() === DEMO_EMAIL
+  );
   const { data, isLoading, isError } = useNotifications(page, 20);
   const markRead = useMarkAsRead();
   const markAll = useMarkAllAsRead();
@@ -39,8 +47,16 @@ export default function NotificationsPage() {
         </div>
 
         <Button
-          disabled={markAll.isPending || (data?.unreadCount ?? 0) === 0}
-          onClick={() => markAll.mutate()}
+          disabled={
+            isDemoUser ||
+            markAll.isPending ||
+            (data?.unreadCount ?? 0) === 0
+          }
+          onClick={() => {
+            if (!isDemoUser) {
+              markAll.mutate();
+            }
+          }}
         >
           {markAll.isPending ? "Updating..." : "Mark All Read"}
         </Button>
@@ -56,9 +72,13 @@ export default function NotificationsPage() {
             <NotificationItem
               key={notification.id}
               notification={notification}
-              onRead={(id) => markRead.mutate(id)}
+              onRead={(id) => {
+                if (!isDemoUser) {
+                  markRead.mutate(id);
+                }
+              }}
               onClick={() => {
-                if (!notification.isRead) {
+                if (!isDemoUser && !notification.isRead) {
                   markRead.mutate(notification.id);
                 }
                 navigate(getNotificationTargetPath(notification));

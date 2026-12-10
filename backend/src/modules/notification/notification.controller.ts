@@ -13,6 +13,7 @@ import {
 import { getPagination } from "../../utils/pagination";
 import { AppError } from "../../utils/app-error";
 import { asyncHandler } from "../../utils/async-handler";
+import { assertNotDemoAccount } from "../auth/demo-account.helper";
 
 import { NotificationService } from "./notification.service";
 
@@ -73,6 +74,10 @@ export class NotificationController {
         req: Request,
         res: Response
       ) => {
+        assertNotDemoAccount(
+          req.user.email,
+          "Notification changes are disabled for the public demo account"
+        );
 
         const organizationId =
           this.getOrganizationId(req);
@@ -98,6 +103,10 @@ export class NotificationController {
         req: Request,
         res: Response
       ) => {
+        assertNotDemoAccount(
+          req.user.email,
+          "Notification changes are disabled for the public demo account"
+        );
 
         const organizationId =
           this.getOrganizationId(req);

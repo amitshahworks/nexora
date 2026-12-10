@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { Eye, EyeOff, GraduationCap } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,8 @@ export default function LoginPage() {
   const [linkPassword, setLinkPassword] = useState("");
   const [linkingGoogle, setLinkingGoogle] = useState(false);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isDemoMode = searchParams.get("demo") === "true";
 
   const { accessToken, user, login } = useAuthStore();
 
@@ -55,6 +57,19 @@ export default function LoginPage() {
   });
 
   const { handleLogin } = useLogin();
+
+  useEffect(() => {
+    if (!isDemoMode || !HAS_DEMO_ACCOUNT) {
+      return;
+    }
+
+    setValue("email", DEMO_EMAIL, { shouldValidate: true, shouldDirty: true });
+    setValue("password", DEMO_PASSWORD, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+    clearErrors();
+  }, [isDemoMode, setValue, clearErrors]);
 
   if (accessToken && user) {
     return <Navigate to="/" replace />;
@@ -267,7 +282,9 @@ export default function LoginPage() {
                   <h3 className="font-semibold">Try NEXORA instantly</h3>
 
                   <p className="text-sm text-muted-foreground">
-                    Use the configured demo account to explore the application.
+                    {isDemoMode
+                      ? "Demo credentials are prefilled above. Click Sign In to explore."
+                      : "Use the configured demo account to explore the application."}
                   </p>
                 </div>
 

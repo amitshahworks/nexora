@@ -69,7 +69,11 @@ export class AuthController {
   });
 
   logout = asyncHandler(async (req: Request, res: Response) => {
-    const result = await this.authService.logout(req.user.userId);
+    const refreshToken =
+      typeof req.body?.refreshToken === "string" && req.body.refreshToken.trim()
+        ? req.body.refreshToken.trim()
+        : undefined;
+    const result = await this.authService.logout(req.user.userId, refreshToken);
     return ApiResponse.success(res, result);
   });
 }

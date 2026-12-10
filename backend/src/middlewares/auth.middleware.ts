@@ -15,6 +15,7 @@ export interface JwtPayload {
   userId: string;
   organizationId: string | null;
   role: Role;
+  email?: string;
 }
 
 export const authMiddleware = async (
@@ -57,6 +58,7 @@ export const authMiddleware = async (
       },
       select: {
         id: true,
+        email: true,
         role: true,
         organizationId: true,
         isActive: true,
@@ -87,6 +89,7 @@ export const authMiddleware = async (
       userId: user.id,
       organizationId: user.organizationId,
       role: user.role,
+      ...(user.email ? { email: user.email } : {}),
     } satisfies JwtPayload;
 
     return next();
